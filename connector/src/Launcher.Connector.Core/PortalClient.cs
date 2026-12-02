@@ -57,7 +57,8 @@ public sealed record TerminalOptions(bool Highlight = false, IReadOnlyList<Highl
 
 /// <summary>
 /// Pagina web dal portale: indirizzo vero dell'apparato e opzioni scelte dagli admin.
-/// Certificate: "ask" (chiedi e ricorda), "ignore" o "block".
+/// Certificate: "ask" (chiedi e ricorda), "ignore" o "block". Language: tag BCP 47 ("en-US") o
+/// "system" per la lingua di Windows.
 /// </summary>
 public sealed record WebOptions(
     string Url,
@@ -67,8 +68,21 @@ public sealed record WebOptions(
     bool Downloads = true,
     bool KeepCookies = false,
     int Zoom = 100,
-    string Login = "button")
+    string Login = "button",
+    string Language = "system")
 {
+    /// <summary>
+    /// Lingua da dare al browser integrato (interfaccia, Accept-Language, navigator.language), solo se
+    /// è un tag di lingua valido; null lascia quella di Windows.
+    /// </summary>
+    public string? BrowserLanguage => IsLanguageTag(Language) ? Language : null;
+
+    private static bool IsLanguageTag(string? tag) =>
+        tag is { Length: >= 2 and <= 35 } &&
+        tag.Split('-') is [var primary, .. var rest] &&
+        primary.Length is 2 or 3 && primary.All(char.IsAsciiLetter) &&
+        rest.All(part => part.Length is >= 2 and <= 8 && part.All(char.IsAsciiLetterOrDigit));
+
     public static WebOptions For(string scheme, TargetInfo target)
     {
         var host = target.Host.Contains(':', StringComparison.Ordinal) ? $"[{target.Host}]" : target.Host;

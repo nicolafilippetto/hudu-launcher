@@ -102,7 +102,9 @@ la pagina in una scheda del Launcher o nel browser predefinito.
   di Hudu proposte (solo nome e utente) e il Launcher chiede al portale la password di quella
   sola credenziale (`POST /api/connector/web-login`, con l'autorizzazione della scheda e il token
   365), poi la scrive nei campi della pagina; in automatico se c'è una sola credenziale e
-  l'opzione lo prevede.
+  l'opzione lo prevede. **Lingua del browser**: quella di Windows del tecnico o una scelta
+  (es. inglese per gli apparati che funzionano bene solo in inglese); vale per `Accept-Language`,
+  `navigator.language` e i menu del browser integrato, solo per quella scheda e le sue finestre.
 - **Browser predefinito**: tunnel + `https://127.0.0.1:<porta>` con lo stesso percorso
   dell'URL (in diretta l'indirizzo vero).
 

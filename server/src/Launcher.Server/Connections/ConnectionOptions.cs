@@ -153,12 +153,16 @@ public sealed record WebOptions(
     bool Downloads,
     bool KeepCookies,
     int Zoom,
-    string Login = "button");
+    string Login = "button",
+    string Language = WebOptionCatalog.SystemLanguage);
 
 /// <summary>Opzioni delle pagine web (interfacce di firewall, iDRAC, vCenter…), come quelle RDP.</summary>
 public static class WebOptionCatalog
 {
     private static readonly (string, string)[] YesNo = [("true", "Sì"), ("false", "No")];
+
+    /// <summary>Lingua del browser integrato uguale a quella di Windows del tecnico.</summary>
+    public const string SystemLanguage = "system";
 
     public static OptionCatalog Catalog { get; } = new(
     [
@@ -178,6 +182,12 @@ public static class WebOptionCatalog
             "Il Launcher compila utente e password nella pagina dell'apparato: la password arriva solo per la credenziale scelta e non si può copiare"),
         new("zoom", "Zoom iniziale", "100",
             [("80", "80%"), ("90", "90%"), ("100", "100%"), ("110", "110%"), ("125", "125%"), ("150", "150%")]),
+        new("language", "Lingua del browser", SystemLanguage,
+            [
+                (SystemLanguage, "Come Windows del tecnico"), ("en-US", "Inglese (Stati Uniti)"), ("en-GB", "Inglese (Regno Unito)"),
+                ("it-IT", "Italiano"), ("de-DE", "Tedesco"), ("fr-FR", "Francese"), ("es-ES", "Spagnolo"),
+            ],
+            "Lingua con cui la scheda del Launcher si presenta alla pagina (alcuni apparati funzionano bene solo in inglese). Non vale per il browser predefinito"),
     ]);
 
     public static IReadOnlyList<OptionDefinition> All => Catalog.All;
@@ -186,7 +196,7 @@ public static class WebOptionCatalog
     {
         string V(string key) => Catalog.Effective(key, defaults, overrides);
         return new WebOptions(url, V("open") == "browser", V("certificate"), V("popups") == "true", V("downloads") == "true",
-            V("cookies") == "keep", int.Parse(V("zoom"), CultureInfo.InvariantCulture), V("login"));
+            V("cookies") == "keep", int.Parse(V("zoom"), CultureInfo.InvariantCulture), V("login"), V("language"));
     }
 }
 
