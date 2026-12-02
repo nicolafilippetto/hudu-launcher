@@ -5,7 +5,6 @@
         data-gateway="@(connection.CanConnect ? connection.GatewayPeerId : null)"
         data-direct-only="@(connection.DirectOnly ? "true" : "false")"
         data-target="@connection.Host:@connection.Port"
-        data-icon="@Format.Icon(connection.Protocol)"
         title="@Format.ConnectionTitle(connection)"
         aria-haspopup="menu"
         disabled="@(!connection.CanConnectDirect)">
