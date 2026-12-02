@@ -144,7 +144,20 @@ potrebbero aprire una porta di debug sul browser integrato; tolti codice inutili
 di prova iniziali.
 
 I risultati di Semgrep e CodeQL sono in **Security → Code scanning**. Le azioni di GitHub sono
-fissate per hash del commit e Dependabot propone gli aggiornamenti dopo 7 giorni dall'uscita.
+fissate per hash del commit e Dependabot propone gli aggiornamenti dopo 7 giorni dall'uscita
+(gli aggiornamenti di sicurezza subito). Copertura di Dependabot:
+
+| Cosa | Dove | Note |
+|---|---|---|
+| Librerie del portale (ASP.NET Core, EF Core, QRCoder) e `dotnet-ef` | NuGet `/server` | Stessa versione principale di .NET |
+| Librerie del Launcher (MSAL e broker WAM, WebView2, SSH.NET, Velopack) | NuGet `/connector` | MSAL e broker insieme; `vpk` della pipeline segue Velopack |
+| Immagini Docker di compilazione ed esecuzione | Docker `/server` | Correzioni mensili di .NET e del sistema |
+| Azioni di GitHub | `/.github/workflows` | Fissate per hash |
+| Semgrep | pip `/.github/semgrep` | |
+
+Fuori da Dependabot: il runtime .NET incluso nel Launcher arriva dall'SDK più recente della
+versione 11.0 che la pipeline installa a ogni build; xterm.js (terminale) è incluso a mano nei file
+del Launcher e va aggiornato a mano; il runtime WebView2 sui PC dei tecnici si aggiorna con Edge.
 
 ## 6. Rischi residui e raccomandazioni
 

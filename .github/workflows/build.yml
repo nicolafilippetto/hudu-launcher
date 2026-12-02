@@ -121,10 +121,15 @@ jobs:
       # Program Files, separato dall'installazione dell'exe).
       - name: Installer per utente e MSI (Velopack)
         env:
-          # vpk 1.2.161 è compilato fino a .NET 10: senza quel runtime sul runner gira sul .NET 11.
+          # vpk può essere compilato per un .NET precedente: senza quel runtime sul runner gira sul .NET 11.
           DOTNET_ROLL_FORWARD: Major
         run: |
-          dotnet tool install --global vpk --version 1.2.161
+          # vpk della stessa versione della libreria Velopack del Launcher: Dependabot aggiorna la
+          # libreria nel progetto e lo strumento la segue (versioni diverse non sono supportate).
+          $project = [xml](Get-Content src/Launcher.Connector/Launcher.Connector.csproj)
+          $velopack = @($project.Project.ItemGroup.PackageReference | Where-Object { $_.Include -eq 'Velopack' })[0].Version
+          if ($velopack -notmatch '^\d+\.\d+\.\d+$') { throw "Versione di Velopack non trovata nel progetto: '$velopack'" }
+          dotnet tool install --global vpk --version $velopack
           vpk pack `
             --packId HuduLauncher `
             --packVersion ${{ steps.version.outputs.version }} `
