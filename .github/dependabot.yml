@@ -17,16 +17,25 @@ updates:
         update-types: ["version-update:semver-major"]
       - dependency-name: "Microsoft.Extensions.*"
         update-types: ["version-update:semver-major"]
+      # Strumento delle migrazioni (dotnet-tools.json): segue EF Core.
+      - dependency-name: "dotnet-ef"
+        update-types: ["version-update:semver-major"]
     groups:
       dotnet:
-        patterns: ["Microsoft.*", "System.*"]
+        patterns: ["Microsoft.*", "System.*", "dotnet-ef"]
 
+  # Launcher: MSAL (accesso 365), WebView2, SSH.NET, Velopack. Lo strumento vpk della pipeline
+  # segue la versione di Velopack scritta qui (build.yml).
   - package-ecosystem: nuget
     directory: /connector
     schedule:
       interval: weekly
     cooldown:
       default-days: 7
+    groups:
+      # MSAL e il suo broker (WAM) vanno alla stessa versione: separati, il restore fallisce.
+      msal:
+        patterns: ["Microsoft.Identity.Client*"]
 
   - package-ecosystem: docker
     directory: /server
@@ -39,6 +48,18 @@ updates:
     ignore:
       - dependency-name: "dotnet/*"
         update-types: ["version-update:semver-major"]
+    # Immagine di compilazione (SDK) e di esecuzione (ASP.NET) insieme, con le correzioni del mese.
+    groups:
+      dotnet-images:
+        patterns: ["dotnet/*"]
+
+  # Semgrep dell'analisi statica (security.yml).
+  - package-ecosystem: pip
+    directory: /.github/semgrep
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
 
   - package-ecosystem: github-actions
     directory: /

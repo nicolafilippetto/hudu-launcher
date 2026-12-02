@@ -316,6 +316,31 @@ public sealed class ConnectionInfoTests
     }
 
     [Fact]
+    public void Reads_the_browser_language_of_web_pages()
+    {
+        const string body = """
+            {"protocol":"Https","name":"FW","company":"C","label":"Web","gateway":null,"target":{"host":"10.0.0.1","port":443},"hostKeyAlias":"a",
+             "web":{"url":"https://10.0.0.1/","language":"en-US"}}
+            """;
+        var info = System.Text.Json.JsonSerializer.Deserialize<ConnectionInfo>(body, Json)!;
+        Assert.Equal("en-US", info.WebOrDefault.BrowserLanguage);
+    }
+
+    [Theory]
+    [InlineData("system")]
+    [InlineData("")]
+    [InlineData("e")]
+    [InlineData("en US")]
+    [InlineData("en-US --disable-web-security")]
+    [InlineData("en-US;q=0.9")]
+    public void Unknown_browser_languages_keep_the_windows_language(string language) =>
+        Assert.Null(new WebOptions("https://x/", Language: language).BrowserLanguage);
+
+    [Fact]
+    public void Older_portals_keep_the_windows_browser_language() =>
+        Assert.Null(new WebOptions("https://x/").BrowserLanguage);
+
+    [Fact]
     public void Older_portals_get_safe_rdp_defaults()
     {
         const string body = """

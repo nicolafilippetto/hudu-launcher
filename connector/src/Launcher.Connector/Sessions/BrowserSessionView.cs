@@ -136,7 +136,7 @@ public sealed class BrowserSessionView : ISessionView
             e.Frame.Destroyed += (_, _) => _frames.Remove(e.Frame);
         };
         _web.ZoomFactor = _options.ZoomFactor;
-        Log.Info($"Pagina web di {_info.Name} nel Launcher: {_home} ({_info.Route})");
+        Log.Info($"Pagina web di {_info.Name} nel Launcher: {_home} ({_info.Route}, lingua {_options.BrowserLanguage ?? "di Windows"})");
         Core.Navigate(_home.ToString());
     }
 
@@ -150,6 +150,14 @@ public sealed class BrowserSessionView : ISessionView
         {
             AdditionalBrowserArguments = $"--proxy-server=socks5://127.0.0.1:{_proxy!.Port}",
         };
+
+        // Lingua scelta nel portale (alcuni apparati funzionano bene solo in inglese): vale per
+        // l'intestazione Accept-Language, navigator.language e i menu del browser. L'ambiente è della
+        // sola scheda (e delle finestre che apre), quindi non tocca le altre.
+        if (_options.BrowserLanguage is { } language)
+        {
+            options.Language = language;
+        }
 
         if (_options.KeepCookies)
         {

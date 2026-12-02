@@ -31,7 +31,8 @@ jobs:
           persist-credentials: false
 
       - name: Installazione
-        run: python3 -m pip install --user semgrep==1.182.1
+        # Versione fissata nel file dei requisiti, aggiornato da Dependabot.
+        run: python3 -m pip install --user -r .github/semgrep/requirements.txt
 
       - name: Analisi
         env:

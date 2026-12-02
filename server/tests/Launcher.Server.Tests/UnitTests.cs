@@ -887,6 +887,15 @@ public sealed class ConnectionOptionTests
         Assert.True(options.Popups && options.Downloads);
         Assert.False(options.KeepCookies);
         Assert.Equal(100, options.Zoom);
+        Assert.Equal("system", options.Language);
+    }
+
+    [Fact]
+    public void Web_language_is_one_of_the_listed_choices()
+    {
+        var clean = WebOptionCatalog.Catalog.Clean(new Dictionary<string, string?> { ["language"] = "en-US" });
+        Assert.Equal("en-US", WebOptionCatalog.Resolve("https://x/", new Dictionary<string, string>(), clean).Language);
+        Assert.Empty(WebOptionCatalog.Catalog.Clean(new Dictionary<string, string?> { ["language"] = "en-US --disable-web-security" }));
     }
 
     [Fact]
