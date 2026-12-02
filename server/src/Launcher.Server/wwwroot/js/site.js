@@ -400,6 +400,7 @@
         }
     }
 
+    // icon: l'icona (svg) del pulsante di origine, copiata così com'è; nessun testo diventa un attributo.
     function menuItem(title, detail, enabled, icon) {
         var item = document.createElement("button");
         item.type = "button";
@@ -409,11 +410,7 @@
         var strong = document.createElement("strong");
         if (icon) {
             strong.className = "connect-option-row";
-            var svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-            var use = document.createElementNS("http://www.w3.org/2000/svg", "use");
-            use.setAttribute("href", "#" + icon);
-            svg.appendChild(use);
-            strong.appendChild(svg);
+            strong.appendChild(icon.cloneNode(true));
             strong.appendChild(document.createTextNode(title));
         } else {
             strong.textContent = title;
@@ -443,7 +440,7 @@
         var first = -1;
         $$("[data-connect]", list).forEach(function (button, index) {
             var item = menuItem(button.textContent.trim(), button.getAttribute("data-target") || "", !button.disabled,
-                button.getAttribute("data-icon"));
+                button.querySelector("svg"));
             item.title = button.title;
             item.addEventListener("click", function (event) {
                 event.stopPropagation();
