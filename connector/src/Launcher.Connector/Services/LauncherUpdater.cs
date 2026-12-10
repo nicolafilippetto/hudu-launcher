@@ -23,9 +23,14 @@ public sealed class LauncherUpdater
     private bool _applyScheduled;
 
     /// <summary>Chiave pubblica per la firma del feed; senza chiave niente aggiornamenti automatici.</summary>
-    public static string? PublicKey { get; } =
+    public static string? PublicKey { get; } = Metadata("UpdatePublicKey");
+
+    /// <summary>Chiave pubblica ML-DSA per la seconda firma (post-quantistica); senza, vale la sola ECDSA.</summary>
+    public static string? MlDsaPublicKey { get; } = Metadata("UpdatePublicKeyMlDsa");
+
+    private static string? Metadata(string name) =>
         typeof(LauncherUpdater).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
-            .FirstOrDefault(a => a.Key == "UpdatePublicKey")?.Value is { Length: > 0 } key ? key : null;
+            .FirstOrDefault(a => a.Key == name)?.Value is { Length: > 0 } value ? value : null;
 
     public string? AvailableVersion => _update?.TargetFullRelease.Version.ToString();
 
@@ -83,7 +88,7 @@ public sealed class LauncherUpdater
         var key = PublicKey;
         var (manager, update) = await Task.Run<(UpdateManager?, UpdateInfo?)>(async () =>
         {
-            var manager = new UpdateManager(new SignedPortalSource(new Uri(portal, "launcher/"), key), null, Locator());
+            var manager = new UpdateManager(new SignedPortalSource(new Uri(portal, "launcher/"), key, MlDsaPublicKey), null, Locator());
             if (!manager.IsInstalled)
             {
                 return (null, null);
@@ -152,7 +157,11 @@ public sealed class LauncherUpdater
     }
 
     /// <summary>Feed del portale accettato solo con la firma della pipeline; i pacchetti si scaricano dallo stesso indirizzo.</summary>
-    private sealed class SignedPortalSource(Uri feedBase, string publicKey) : IUpdateSource
+    /// <remarks>
+    /// Due firme: ECDSA (sempre) e ML-DSA, post-quantistica, se la build ha la chiave e Windows sa
+    /// verificarla. Sui Windows senza ML-DSA si scarica e si verifica solo la firma ECDSA.
+    /// </remarks>
+    private sealed class SignedPortalSource(Uri feedBase, string publicKey, string? mlDsaPublicKey) : IUpdateSource
     {
         private readonly SimpleWebSource _files = new(feedBase);
 
@@ -161,10 +170,34 @@ public sealed class LauncherUpdater
             var name = $"releases.{(string.IsNullOrEmpty(channel) ? "win" : channel)}.json";
             var feed = await Http.GetByteArrayAsync(new Uri(feedBase, name));
             var signature = await Http.GetByteArrayAsync(new Uri(feedBase, name + ".sig"));
-            if (!UpdateSignature.Verify(feed, signature, publicKey))
+            var mlDsaSupported = UpdateSignature.MlDsaSupported;
+            byte[]? mlDsaSignature = null;
+            if (mlDsaPublicKey is not null && mlDsaSupported)
             {
-                Log.Warn("Feed degli aggiornamenti del portale senza firma valida: ignorato");
-                throw new InvalidOperationException("Feed degli aggiornamenti senza firma valida.");
+                try
+                {
+                    mlDsaSignature = await Http.GetByteArrayAsync(new Uri(feedBase, name + UpdateSignature.MlDsaSuffix));
+                }
+                catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound)
+                {
+                    // Senza la firma ML-DSA il feed si rifiuta qui sotto.
+                }
+            }
+
+            switch (UpdateSignature.Check(feed, signature, publicKey, mlDsaSignature, mlDsaPublicKey, mlDsaSupported))
+            {
+                case FeedSignatureCheck.Valid:
+                    break;
+                case FeedSignatureCheck.ValidEcdsaOnly:
+                    if (mlDsaPublicKey is not null)
+                    {
+                        Log.Info("ML-DSA non disponibile su questo Windows: feed verificato con la sola firma ECDSA");
+                    }
+
+                    break;
+                default:
+                    Log.Warn("Feed degli aggiornamenti del portale senza firma valida: ignorato");
+                    throw new InvalidOperationException("Feed degli aggiornamenti senza firma valida.");
             }
 
             return VelopackAssetFeed.FromJson(Encoding.UTF8.GetString(feed));

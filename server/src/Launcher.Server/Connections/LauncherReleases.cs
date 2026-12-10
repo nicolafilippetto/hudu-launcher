@@ -8,8 +8,11 @@ namespace Launcher.Server.Connections;
 /// <summary>Un file del Launcher distribuito dal portale.</summary>
 public sealed record LauncherFile(string Name, long Size);
 
-/// <summary>Launcher incluso nell'immagine: versione, installer, MSI per Intune e feed firmato.</summary>
-public sealed record LauncherBundle(string Version, LauncherFile? Setup, LauncherFile? Msi, bool Signed)
+/// <summary>
+/// Launcher incluso nell'immagine: versione, installer, MSI per Intune e feed firmato (ECDSA e, se
+/// configurata nella pipeline, anche ML-DSA post-quantistica).
+/// </summary>
+public sealed record LauncherBundle(string Version, LauncherFile? Setup, LauncherFile? Msi, bool Signed, bool PostQuantum = false)
 {
     /// <summary>Il file da scaricare: l'MSI (per utente, anche con doppio clic); l'installer exe solo se l'MSI manca.</summary>
     public LauncherFile? Download => Msi ?? Setup;
@@ -85,7 +88,8 @@ public sealed partial class LauncherReleases
                 .Select(f => new LauncherFile(f.Name, f.Length))
                 .FirstOrDefault();
 
-            return new LauncherBundle(version, Find("*-Setup.exe"), Find("*.msi"), File.Exists(feed + ".sig"));
+            return new LauncherBundle(version, Find("*-Setup.exe"), Find("*.msi"), File.Exists(feed + ".sig"),
+                File.Exists(feed + ".sig") && File.Exists(feed + ".mldsa.sig"));
         }
         catch (Exception ex) when (ex is JsonException or IOException or KeyNotFoundException or InvalidOperationException)
         {

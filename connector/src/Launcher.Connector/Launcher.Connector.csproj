@@ -38,11 +38,13 @@
     <AssemblyMetadata Include="DefaultPortalUrl" Value="$(PortalUrl)" />
     <!-- Chiave pubblica (ECDSA P-256, base64) per verificare il feed degli aggiornamenti: -p:UpdatePublicKey=... -->
     <AssemblyMetadata Include="UpdatePublicKey" Value="$(UpdatePublicKey)" />
+    <!-- Seconda chiave pubblica, post-quantistica (ML-DSA-65, base64): -p:UpdatePublicKeyMlDsa=... -->
+    <AssemblyMetadata Include="UpdatePublicKeyMlDsa" Value="$(UpdatePublicKeyMlDsa)" />
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="Microsoft.Identity.Client" Version="4.92.0" />
-    <PackageReference Include="Microsoft.Identity.Client.Broker" Version="4.92.0" />
+    <PackageReference Include="Microsoft.Identity.Client" Version="4.93.0" />
+    <PackageReference Include="Microsoft.Identity.Client.Broker" Version="4.93.0" />
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4370.26" />
     <PackageReference Include="SSH.NET" Version="2026.0.1" />
     <PackageReference Include="Velopack" Version="1.2.161" />

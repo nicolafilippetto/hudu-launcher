@@ -1,7 +1,7 @@
 # Hudu Launcher — Scheda di sicurezza
 
 Per il team Cyber: cosa custodisce il sistema, come lo protegge e come viene verificato.
-Stato: ottobre 2026.
+Stato: dicembre 2026.
 
 ## 1. Cosa custodisce il server
 
@@ -77,7 +77,10 @@ server (se la licenza lo consente), rotazione periodica, alert sugli accessi API
   registro (`offline.prepare`, `offline.redeem`).
 - **Aggiornamenti del Launcher**: il portale distribuisce il Launcher incluso nella sua immagine, ma
   il Launcher installa un aggiornamento solo se il feed (con gli hash dei pacchetti) è firmato con la
-  chiave ECDSA P-256 della pipeline, che esiste solo nei segreti di GitHub; Velopack verifica poi gli
+  chiave ECDSA P-256 della pipeline, che esiste solo nei segreti di GitHub. Dalla 1.5.11 la pipeline
+  aggiunge una seconda firma **ML-DSA-65** (post-quantistica, FIPS 204): i Launcher con quella chiave,
+  su un Windows che la sa verificare, chiedono entrambe le firme, e togliere la seconda non basta a
+  far accettare il feed; sui Windows senza ML-DSA vale la sola ECDSA. Velopack verifica poi gli
   hash di ciò che scarica. Chi controllasse il portale non potrebbe distribuire un Launcher
   modificato. I file del Launcher sono serviti in sola lettura, solo con i nomi e i tipi previsti.
   Ogni Launcher comunica versione e PC; gli amministratori vedono chi usa cosa e possono imporre una
@@ -126,7 +129,7 @@ server (se la licenza lo consente), rotazione periodica, alert sugli accessi API
 | SAST multi-linguaggio e segreti | Semgrep 1.182 (regole C#, JavaScript, OWASP Top 10, segreti, Dockerfile, GitHub Actions) | 6 segnalazioni: 4 corrette (attesa sugli aggiornamenti Dependabot), 2 falsi positivi motivati nel codice → **0 aperte** |
 | Dipendenze | `dotnet list package --vulnerable` + Dependabot | Nessuna libreria vulnerabile |
 | DAST | OWASP ZAP 2.16.1, scansione attiva **con sessione da amministratore**, in modalità produzione | 1 difetto reale: il pulsante Esci non inviava il token antiforgery (logout in errore, nessun rischio CSRF perché la richiesta veniva rifiutata) → **corretto e coperto da test**. Altri avvisi analizzati: falsi positivi ("XSLT" dal testo "Microsoft 365") o comportamenti voluti (IP dei clienti mostrati ai tecnici autenticati) |
-| Test automatici | 120 test server, 100 Launcher | Includono: biglietti rubati/scaduti/riusati, token di altro tenant o senza scope, utenti in attesa o bloccati, asserzione del certificato, solo lettura verso Hudu, antiforgery, ruoli, autorizzazioni dell'accesso web (scadute, di altro utente, credenziali non proposte), versione minima del Launcher, firma del feed degli aggiornamenti, nomi di file non ammessi nel download |
+| Test automatici | 166 test server, 143 Launcher | Includono: biglietti rubati/scaduti/riusati, token di altro tenant o senza scope, utenti in attesa o bloccati, asserzione del certificato, solo lettura verso Hudu, antiforgery, ruoli, autorizzazioni dell'accesso web (scadute, di altro utente, credenziali non proposte), versione minima del Launcher, firme del feed degli aggiornamenti (ECDSA e ML-DSA, anche con la seconda tolta), nomi di file non ammessi nel download |
 
 In CI (GitHub Actions) girano a ogni modifica, e ogni settimana anche senza modifiche:
 
@@ -154,12 +157,33 @@ fissate per hash del commit e Dependabot propone gli aggiornamenti dopo 7 giorni
 | Immagini Docker di compilazione ed esecuzione | Docker `/server` | Correzioni mensili di .NET e del sistema |
 | Azioni di GitHub | `/.github/workflows` | Fissate per hash |
 | Semgrep | pip `/.github/semgrep` | |
+| SDK .NET (`global.json`), da cui viene anche il runtime incluso nel Launcher | dotnet-sdk `/`, `/server`, `/connector` | Correzioni mensili di .NET |
 
-Fuori da Dependabot: il runtime .NET incluso nel Launcher arriva dall'SDK più recente della
-versione 11.0 che la pipeline installa a ogni build; xterm.js (terminale) è incluso a mano nei file
-del Launcher e va aggiornato a mano; il runtime WebView2 sui PC dei tecnici si aggiorna con Edge.
+Fuori da Dependabot: xterm.js (terminale) è incluso a mano nei file del Launcher e va aggiornato a
+mano; il runtime WebView2 sui PC dei tecnici si aggiorna con Edge.
 
-## 6. Rischi residui e raccomandazioni
+Correzioni di dicembre 2026 (1.5.11): .NET 11.0.1 nel portale, nelle immagini Docker e nel runtime
+del Launcher (avvisi di sicurezza .NET e ASP.NET Core del mese), `Microsoft.Bcl.Cryptography`
+fissata alla versione corretta (arrivava vulnerabile da `Microsoft.IdentityModel.Tokens`), MSAL
+4.93; `dotnet list package --vulnerable` senza segnalazioni.
+
+## 6. Crittografia post-quantistica
+
+Stato rispetto alla migrazione alla crittografia post-quantistica (NIST FIPS 203/204):
+
+| Uso | Algoritmo | Stato |
+|---|---|---|
+| Segreti nel database, chiave master, biglietti, hash, TOTP | AES-256-GCM, SHA-256, HMAC, PBKDF2, 256 bit casuali | Già adeguati: la crittografia simmetrica a 256 bit resta sicura |
+| Firma degli aggiornamenti del Launcher | ECDSA P-256 **+ ML-DSA-65** (dalla 1.5.11) | Doppia firma; la sola ECDSA vale solo sui Windows senza ML-DSA |
+| TLS tra Launcher/browser e portale | Scambio di chiavi del proxy/WAF davanti al portale | Ibrido `X25519MLKEM768` quando il proxy lo supporta (OpenSSL 3.5+); sui PC Windows va attivato in Schannel (criterio *Ordine curve ECC*, build 26100.8514+) |
+| TLS dal portale verso Hudu ed Entra | OpenSSL dell'immagine (Ubuntu 26.04) | Ibrido offerto di default, usato se il servizio lo supporta |
+| Credenziale del portale verso Entra | RSA 3072 (asserzioni di 5 minuti) | In attesa del supporto di Entra; rischio basso (nessun dato da decifrare in seguito) |
+| Tunnel RustDesk, RDP, SSH | Dipendono da RustDesk, Windows e dagli apparati | Fuori dal controllo del progetto |
+
+Il rischio principale è "raccogli oggi, decifra domani" sul traffico che porta le password (TLS):
+riguarda lo scambio di chiavi, non i certificati, che restano quelli attuali.
+
+## 7. Rischi residui e raccomandazioni
 
 - **Compromissione del server**: chi ottiene il controllo del container può usare la chiave di Hudu.
   Mitigazioni: server dedicato in DMZ, aggiornamenti, accesso amministrativo limitato, backup della
@@ -179,7 +203,7 @@ del Launcher e va aggiornato a mano; il runtime WebView2 sui PC dei tecnici si a
   portale; non si possono scaricare altri file. Consigliata una regola del WAF che limiti i
   download ripetuti dallo stesso indirizzo.
 - **Aggiornamenti**: il Launcher installa solo feed firmati dalla pipeline e pacchetti con l'hash
-  del feed. La chiave privata (`LAUNCHER_UPDATE_KEY`) sta solo nei segreti di GitHub: chi può
+  del feed. Le chiavi private (`LAUNCHER_UPDATE_KEY`, `LAUNCHER_UPDATE_KEY_MLDSA`) stanno solo nei segreti di GitHub: chi può
   modificare i segreti o i workflow del repository può firmare un aggiornamento. Proteggere
   l'account GitHub con MFA e limitare chi ha accesso in scrittura.
 - **Tecnico che vuole leggere una password**: il Launcher non mostra né copia le password, ma resta

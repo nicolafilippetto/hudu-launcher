@@ -53,6 +53,18 @@ updates:
       dotnet-images:
         patterns: ["dotnet/*"]
 
+  # SDK .NET dei global.json: decide anche il runtime incluso nel Launcher (self-contained), quindi
+  # porta le correzioni di sicurezza mensili di .NET. Solo correzioni, niente nuova versione principale.
+  - package-ecosystem: dotnet-sdk
+    directories: ["/", "/server", "/connector"]
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+
   # Semgrep dell'analisi statica (security.yml).
   - package-ecosystem: pip
     directory: /.github/semgrep

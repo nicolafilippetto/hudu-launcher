@@ -36,7 +36,7 @@
     {
         <div class="hudu-facts">
             <div><span>Versione</span><strong>@bundle.Version</strong></div>
-            <div><span>Aggiornamenti firmati</span><strong>@(bundle.Signed ? "Sì" : "No")</strong></div>
+            <div><span>Aggiornamenti firmati</span><strong>@(bundle.PostQuantum ? "Sì, ECDSA e ML-DSA" : bundle.Signed ? "Sì, ECDSA" : "No")</strong></div>
             <div><span>Installer (MSI)</span><strong>@(bundle.Download is { } d ? Format.Size(d.Size) : "—")</strong></div>
         </div>
         @if (!bundle.Signed)

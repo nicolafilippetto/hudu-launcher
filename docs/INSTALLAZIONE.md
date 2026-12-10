@@ -327,6 +327,39 @@ Launcher già installati rifiutano i nuovi aggiornamenti e vanno reinstallati un
 chiave la pipeline funziona lo stesso, ma senza aggiornamenti automatici (la pagina admin lo
 segnala).
 
+#### Seconda firma post-quantistica (ML-DSA, consigliata)
+
+Accanto alla firma ECDSA la pipeline può aggiungere una firma **ML-DSA-65** (FIPS 204), che resta
+sicura anche contro un futuro computer quantistico. I Launcher che hanno la chiave ML-DSA, su un
+Windows che la sa verificare (Windows 11 24H2/25H2 aggiornati), accettano il feed solo con
+**entrambe** le firme; sui Windows più vecchi verificano la sola ECDSA, come prima. Per i tecnici
+non cambia nulla: gli aggiornamenti arrivano da soli.
+
+Si crea una seconda coppia di chiavi con OpenSSL 3.5 o successivo:
+
+```bash
+openssl genpkey -algorithm ML-DSA-65 -out launcher-update-key-mldsa.pem
+openssl pkey -in launcher-update-key-mldsa.pem -pubout -outform DER | base64 -w0
+```
+
+oppure, con l'SDK .NET 11 su Windows 11 24H2/25H2 aggiornato, dalla cartella `connector`:
+
+```powershell
+dotnet run tools/sign-feed-mldsa.cs -- nuova-chiave launcher-update-key-mldsa.pem
+```
+
+Su GitHub, sempre in **Settings → Secrets and variables → Actions**:
+
+| Tipo | Nome | Valore |
+|---|---|---|
+| Secret | `LAUNCHER_UPDATE_KEY_MLDSA` | contenuto di `launcher-update-key-mldsa.pem` |
+| Variable | `LAUNCHER_UPDATE_PUBLIC_KEY_MLDSA` | la riga base64 della chiave pubblica |
+
+Come per l'altra chiave: conservarla in Hudu e cancellare il file. Le release (tag) senza il
+segreto, se la variabile è impostata, si fermano con un errore. Dalla prima versione compilata con
+la chiave i Launcher chiedono entrambe le firme; quelli precedenti continuano ad aggiornarsi con la
+sola ECDSA. La pagina **Amministrazione → Launcher** mostra "Sì, ECDSA e ML-DSA".
+
 L'indirizzo del portale si può inserire nell'app con la variabile **Settings → Secrets and
 variables → Actions → Variables** `LAUNCHER_PORTAL_URL`. In un repository pubblico l'installer è
 scaricabile da chiunque: meglio lasciarla vuota e impostare l'indirizzo con Intune (registro, vedi
