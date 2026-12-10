@@ -1,2 +1,2 @@
 # Semgrep per l'analisi statica in .github/workflows/security.yml (versione aggiornata da Dependabot).
-semgrep==1.187.0
+semgrep==1.188.0
