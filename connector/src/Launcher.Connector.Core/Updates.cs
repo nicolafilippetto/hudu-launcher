@@ -90,14 +90,76 @@ public static class PackageFiles
         VersionOf(fileName) is { } version && AppVersion.Compare(version, currentVersion) < 0;
 }
 
+/// <summary>Esito del controllo delle firme del feed.</summary>
+public enum FeedSignatureCheck
+{
+    /// <summary>Firma mancante o non valida: feed rifiutato.</summary>
+    Invalid,
+
+    /// <summary>Firma ECDSA valida; ML-DSA non richiesta (nessuna chiave) o non verificabile su questo Windows.</summary>
+    ValidEcdsaOnly,
+
+    /// <summary>Firme ECDSA e ML-DSA entrambe valide.</summary>
+    Valid,
+}
+
 /// <summary>
 /// Firma del feed degli aggiornamenti. La pipeline firma il feed (releases.win.json) con una chiave
-/// ECDSA P-256 che sta solo nei segreti di GitHub; il Launcher contiene la chiave pubblica e accetta
-/// solo feed firmati. Il feed contiene gli hash dei pacchetti, che Velopack verifica a ogni download:
-/// il portale può distribuire gli aggiornamenti ma non crearne o modificarne.
+/// ECDSA P-256 e con una chiave ML-DSA-65 (post-quantistica) che stanno solo nei segreti di GitHub;
+/// il Launcher contiene le chiavi pubbliche e accetta solo feed firmati. Il feed contiene gli hash dei
+/// pacchetti, che Velopack verifica a ogni download: il portale può distribuire gli aggiornamenti ma
+/// non crearne o modificarne.
 /// </summary>
 public static class UpdateSignature
 {
+    /// <summary>Firma ML-DSA accanto al feed: <c>releases.win.json.mldsa.sig</c> (quella ECDSA è <c>.sig</c>).</summary>
+    public const string MlDsaSuffix = ".mldsa.sig";
+
+    /// <summary>ML-DSA disponibile su questo sistema (Windows 11 24H2/25H2 aggiornato, Windows Server 2025).</summary>
+    public static bool MlDsaSupported => MLDsa.IsSupported;
+
+    /// <summary>
+    /// Decide sul feed. La firma ECDSA serve sempre. Se il Launcher ha la chiave ML-DSA e il sistema
+    /// sa verificarla, serve anche la firma ML-DSA: se manca il feed è rifiutato (togliere il file non
+    /// basta a tornare alla sola ECDSA). Su un Windows senza ML-DSA vale la sola ECDSA, come prima.
+    /// </summary>
+    public static FeedSignatureCheck Check(byte[] feed, byte[] signature, string? publicKeyBase64,
+        byte[]? mlDsaSignature, string? mlDsaPublicKeyBase64, bool mlDsaSupported)
+    {
+        if (!Verify(feed, signature, publicKeyBase64))
+        {
+            return FeedSignatureCheck.Invalid;
+        }
+
+        if (string.IsNullOrWhiteSpace(mlDsaPublicKeyBase64) || !mlDsaSupported)
+        {
+            return FeedSignatureCheck.ValidEcdsaOnly;
+        }
+
+        return mlDsaSignature is { Length: > 0 } && VerifyMlDsa(feed, mlDsaSignature, mlDsaPublicKeyBase64)
+            ? FeedSignatureCheck.Valid
+            : FeedSignatureCheck.Invalid;
+    }
+
+    /// <summary>Firma ML-DSA-65 (FIPS 204, senza contesto) del feed, con la chiave pubblica SubjectPublicKeyInfo in base64.</summary>
+    public static bool VerifyMlDsa(byte[] feed, byte[] signature, string? publicKeyBase64)
+    {
+        if (string.IsNullOrWhiteSpace(publicKeyBase64) || signature.Length == 0 || !MLDsa.IsSupported)
+        {
+            return false;
+        }
+
+        try
+        {
+            using var key = MLDsa.ImportSubjectPublicKeyInfo(Convert.FromBase64String(publicKeyBase64.Trim()));
+            return key.Algorithm == MLDsaAlgorithm.MLDsa65 && key.VerifyData(feed, signature);
+        }
+        catch (Exception ex) when (ex is FormatException or CryptographicException or PlatformNotSupportedException)
+        {
+            return false;
+        }
+    }
+
     public static bool Verify(byte[] feed, byte[] signature, string? publicKeyBase64)
     {
         if (string.IsNullOrWhiteSpace(publicKeyBase64) || signature.Length == 0)

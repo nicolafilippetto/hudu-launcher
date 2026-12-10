@@ -51,6 +51,7 @@ public class LauncherFactory : WebApplicationFactory<Program>
         File.WriteAllText(Path.Combine(ReleasesDir, "releases.win.json"),
             """{"Assets":[{"PackageId":"HuduLauncher","Version":"1.4.0","Type":"Full","FileName":"HuduLauncher-1.4.0-full.nupkg","SHA1":"x","SHA256":"y","Size":3}]}""");
         File.WriteAllBytes(Path.Combine(ReleasesDir, "releases.win.json.sig"), [1, 2, 3]);
+        File.WriteAllBytes(Path.Combine(ReleasesDir, "releases.win.json.mldsa.sig"), [4, 5, 6]);
         File.WriteAllBytes(Path.Combine(ReleasesDir, "HuduLauncher-win-Setup.exe"), [77, 90, 0]);
         File.WriteAllBytes(Path.Combine(ReleasesDir, "HuduLauncher-win.msi"), [208, 207, 17]);
         File.WriteAllBytes(Path.Combine(ReleasesDir, "HuduLauncher-1.4.0-full.nupkg"), [80, 75, 3]);
@@ -863,6 +864,11 @@ public sealed partial class IntegrationTests(LauncherFactory factory) : IClassFi
         var setup = await client.GetAsync(new Uri("/launcher/HuduLauncher-win-Setup.exe", UriKind.Relative), ct);
         Assert.Equal(HttpStatusCode.OK, setup.StatusCode);
         Assert.Equal("attachment", setup.Content.Headers.ContentDisposition?.DispositionType);
+        // Entrambe le firme del feed: ECDSA e ML-DSA (post-quantistica).
+        foreach (var signature in new[] { "/launcher/releases.win.json.sig", "/launcher/releases.win.json.mldsa.sig" })
+        {
+            Assert.Equal(HttpStatusCode.OK, (await client.GetAsync(new Uri(signature, UriKind.Relative), ct)).StatusCode);
+        }
 
         foreach (var path in new[] { "/launcher/..%2Flauncher.db", "/launcher/missing.exe", "/launcher/.hidden" })
         {
@@ -1155,6 +1161,7 @@ public sealed partial class IntegrationTests(LauncherFactory factory) : IClassFi
         Assert.Equal(HttpStatusCode.OK, page.StatusCode);
         var html = await page.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
         Assert.Contains("1.4.0", html, StringComparison.Ordinal);
+        Assert.Contains("Sì, ECDSA e ML-DSA", html, StringComparison.Ordinal);
         // Un solo installer da scaricare: l'MSI per utente.
         Assert.Contains("/launcher/HuduLauncher-win.msi", html, StringComparison.Ordinal);
         Assert.DoesNotContain("/launcher/HuduLauncher-win-Setup.exe", html, StringComparison.Ordinal);

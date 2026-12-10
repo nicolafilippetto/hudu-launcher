@@ -104,8 +104,10 @@ jobs:
 
       - name: Pubblicazione (self-contained, ReadyToRun)
         env:
-          # Chiave pubblica per verificare il feed degli aggiornamenti (variabile del repository).
+          # Chiavi pubbliche per verificare il feed degli aggiornamenti (variabili del repository):
+          # ECDSA e, facoltativa, ML-DSA (post-quantistica).
           UPDATE_PUBLIC_KEY: ${{ vars.LAUNCHER_UPDATE_PUBLIC_KEY }}
+          UPDATE_PUBLIC_KEY_MLDSA: ${{ vars.LAUNCHER_UPDATE_PUBLIC_KEY_MLDSA }}
         run: >
           dotnet publish src/Launcher.Connector/Launcher.Connector.csproj
           --configuration Release
@@ -115,6 +117,7 @@ jobs:
           -p:Version=${{ steps.version.outputs.version }}
           -p:PortalUrl="${{ env.PORTAL_URL }}"
           -p:UpdatePublicKey="$env:UPDATE_PUBLIC_KEY"
+          -p:UpdatePublicKeyMlDsa="$env:UPDATE_PUBLIC_KEY_MLDSA"
 
       # Installer e MSI installano entrambi per utente in %LocalAppData%\HuduLauncher: stessa
       # installazione qualunque dei due si usi (con il predefinito "Either" l'MSI di Intune andava in
@@ -167,6 +170,29 @@ jobs:
           [IO.File]::WriteAllBytes((Join-Path $PWD "releases/releases.win.json.sig"), $signature)
           Write-Host "Feed firmato"
 
+      # Seconda firma, post-quantistica (ML-DSA-65), accanto a quella ECDSA: i Launcher con la chiave
+      # ML-DSA, su un Windows che la sa verificare, chiedono entrambe. Chiave privata (PEM) nel segreto
+      # LAUNCHER_UPDATE_KEY_MLDSA, pubblica (base64) nella variabile LAUNCHER_UPDATE_PUBLIC_KEY_MLDSA.
+      # PowerShell non ha ML-DSA: firma tools/sign-feed-mldsa.cs con l'SDK .NET del progetto.
+      - name: Firma post-quantistica del feed (ML-DSA)
+        env:
+          MLDSA_KEY: ${{ secrets.LAUNCHER_UPDATE_KEY_MLDSA }}
+          MLDSA_PUBLIC_KEY: ${{ vars.LAUNCHER_UPDATE_PUBLIC_KEY_MLDSA }}
+          REF_TYPE: ${{ github.ref_type }}
+        run: |
+          if (-not $env:MLDSA_KEY) {
+            if ($env:MLDSA_PUBLIC_KEY -and $env:REF_TYPE -eq "tag") { throw "Manca il segreto LAUNCHER_UPDATE_KEY_MLDSA: release senza firma ML-DSA" }
+            if ($env:MLDSA_PUBLIC_KEY) {
+              Write-Host "::warning::Feed senza firma ML-DSA (segreto LAUNCHER_UPDATE_KEY_MLDSA assente): i Launcher di questa build con ML-DSA non si aggiorneranno."
+            } else {
+              Write-Host "Firma ML-DSA non configurata: feed firmato solo con ECDSA."
+            }
+            exit 0
+          }
+          if (-not (Test-Path releases/releases.win.json.sig)) { throw "La firma ML-DSA si aggiunge a quella ECDSA, che manca" }
+          dotnet run tools/sign-feed-mldsa.cs -- firma releases/releases.win.json releases/releases.win.json.mldsa.sig
+          if ($LASTEXITCODE -ne 0) { throw "Firma ML-DSA non riuscita" }
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: HuduLauncher-${{ steps.version.outputs.version }}
@@ -177,6 +203,7 @@ jobs:
             connector/releases/RELEASES*
             connector/releases/releases.*.json
             connector/releases/releases.*.json.sig
+            connector/releases/releases.*.json.mldsa.sig
           if-no-files-found: error
           retention-days: 30
     outputs:

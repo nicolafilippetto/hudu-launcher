@@ -695,6 +695,57 @@ public sealed class UpdateTests
         Assert.False(UpdateSignature.Verify(feed, signature, null));
         Assert.False(UpdateSignature.Verify(feed, signature, "non-base64!"));
     }
+
+    [Fact]
+    public void Ecdsa_alone_is_enough_without_ml_dsa_key_or_support()
+    {
+        using var key = System.Security.Cryptography.ECDsa.Create(System.Security.Cryptography.ECCurve.NamedCurves.nistP256);
+        var publicKey = Convert.ToBase64String(key.ExportSubjectPublicKeyInfo());
+        var feed = "{\"Assets\":[]}"u8.ToArray();
+        var signature = key.SignData(feed, System.Security.Cryptography.HashAlgorithmName.SHA256);
+
+        // Build senza chiave ML-DSA, o Windows che non sa verificarla: come prima, basta ECDSA.
+        Assert.Equal(FeedSignatureCheck.ValidEcdsaOnly, UpdateSignature.Check(feed, signature, publicKey, null, null, mlDsaSupported: true));
+        Assert.Equal(FeedSignatureCheck.ValidEcdsaOnly, UpdateSignature.Check(feed, signature, publicKey, null, "AAAA", mlDsaSupported: false));
+        // La firma ECDSA resta obbligatoria in ogni caso.
+        Assert.Equal(FeedSignatureCheck.Invalid, UpdateSignature.Check("{}"u8.ToArray(), signature, publicKey, null, null, mlDsaSupported: false));
+    }
+
+    [Fact]
+    public void Requires_both_signatures_when_ml_dsa_is_available()
+    {
+        Assert.SkipUnless(System.Security.Cryptography.MLDsa.IsSupported, "ML-DSA non disponibile su questo sistema");
+        using var ecdsa = System.Security.Cryptography.ECDsa.Create(System.Security.Cryptography.ECCurve.NamedCurves.nistP256);
+        var ecdsaPublic = Convert.ToBase64String(ecdsa.ExportSubjectPublicKeyInfo());
+        using var mlDsa = System.Security.Cryptography.MLDsa.GenerateKey(System.Security.Cryptography.MLDsaAlgorithm.MLDsa65);
+        var mlDsaPublic = Convert.ToBase64String(mlDsa.ExportSubjectPublicKeyInfo());
+        var feed = "{\"Assets\":[]}"u8.ToArray();
+        var signature = ecdsa.SignData(feed, System.Security.Cryptography.HashAlgorithmName.SHA256);
+        var mlDsaSignature = mlDsa.SignData(feed);
+
+        Assert.Equal(FeedSignatureCheck.Valid, UpdateSignature.Check(feed, signature, ecdsaPublic, mlDsaSignature, mlDsaPublic, mlDsaSupported: true));
+        // Togliere la firma ML-DSA non riporta alla sola ECDSA.
+        Assert.Equal(FeedSignatureCheck.Invalid, UpdateSignature.Check(feed, signature, ecdsaPublic, null, mlDsaPublic, mlDsaSupported: true));
+        Assert.Equal(FeedSignatureCheck.Invalid, UpdateSignature.Check(feed, signature, ecdsaPublic, [], mlDsaPublic, mlDsaSupported: true));
+        // Firma ML-DSA di un altro feed, o di un'altra chiave.
+        Assert.Equal(FeedSignatureCheck.Invalid, UpdateSignature.Check(feed, signature, ecdsaPublic, mlDsa.SignData("{}"u8.ToArray()), mlDsaPublic, mlDsaSupported: true));
+        using var other = System.Security.Cryptography.MLDsa.GenerateKey(System.Security.Cryptography.MLDsaAlgorithm.MLDsa65);
+        Assert.Equal(FeedSignatureCheck.Invalid, UpdateSignature.Check(feed, signature, ecdsaPublic, other.SignData(feed), mlDsaPublic, mlDsaSupported: true));
+        // Una firma ML-DSA valida non sostituisce quella ECDSA.
+        Assert.Equal(FeedSignatureCheck.Invalid, UpdateSignature.Check(feed, [], ecdsaPublic, mlDsaSignature, mlDsaPublic, mlDsaSupported: true));
+    }
+
+    [Fact]
+    public void Accepts_only_ml_dsa_65_keys()
+    {
+        Assert.SkipUnless(System.Security.Cryptography.MLDsa.IsSupported, "ML-DSA non disponibile su questo sistema");
+        using var weaker = System.Security.Cryptography.MLDsa.GenerateKey(System.Security.Cryptography.MLDsaAlgorithm.MLDsa44);
+        var feed = "{\"Assets\":[]}"u8.ToArray();
+
+        Assert.False(UpdateSignature.VerifyMlDsa(feed, weaker.SignData(feed), Convert.ToBase64String(weaker.ExportSubjectPublicKeyInfo())));
+        Assert.False(UpdateSignature.VerifyMlDsa(feed, [1, 2, 3], "non-base64!"));
+        Assert.False(UpdateSignature.VerifyMlDsa(feed, [1, 2, 3], null));
+    }
 }
 
 public sealed class TnsNamesTests

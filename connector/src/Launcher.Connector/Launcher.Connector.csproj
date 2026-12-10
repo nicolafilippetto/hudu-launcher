@@ -38,6 +38,8 @@
     <AssemblyMetadata Include="DefaultPortalUrl" Value="$(PortalUrl)" />
     <!-- Chiave pubblica (ECDSA P-256, base64) per verificare il feed degli aggiornamenti: -p:UpdatePublicKey=... -->
     <AssemblyMetadata Include="UpdatePublicKey" Value="$(UpdatePublicKey)" />
+    <!-- Seconda chiave pubblica, post-quantistica (ML-DSA-65, base64): -p:UpdatePublicKeyMlDsa=... -->
+    <AssemblyMetadata Include="UpdatePublicKeyMlDsa" Value="$(UpdatePublicKeyMlDsa)" />
   </ItemGroup>
 
   <ItemGroup>
