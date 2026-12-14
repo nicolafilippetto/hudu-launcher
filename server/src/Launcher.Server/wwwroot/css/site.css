@@ -422,6 +422,7 @@ form.inline { display: inline-flex; margin: 0; }
     max-width: 100%;
 }
 .issues svg { width: 14px; height: 14px; }
+div.issues { cursor: default; padding-right: 9px; }
 .issues > span:first-of-type { min-width: 0; }
 .issues-fix { font-weight: 700; padding: 1px 7px; border-radius: 4px; background: var(--surface); white-space: nowrap; }
 .issues:hover .issues-fix { background: var(--warn); color: var(--surface); }
@@ -510,9 +511,9 @@ form.inline { display: inline-flex; margin: 0; }
 /* --- Gateway cliente ----------------------------------------------------- */
 
 .gateway-box { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); min-width: 280px; max-width: 420px; }
-.gateway-box summary { display: flex; align-items: center; gap: 9px; padding: 9px 12px; cursor: pointer; list-style: none; }
+.gateway-box summary, .gateway-summary { display: flex; align-items: center; gap: 9px; padding: 9px 12px; cursor: pointer; list-style: none; }
 .gateway-box summary::-webkit-details-marker { display: none; }
-.gateway-box summary > span { flex: 1; }
+.gateway-box summary > span, .gateway-summary > span { flex: 1; }
 .gateway-box .chevron { color: var(--muted); }
 .gateway-form { padding: 4px 12px 12px; display: flex; flex-direction: column; gap: 8px; }
 
@@ -599,6 +600,29 @@ body.has-selection .content { padding-bottom: 96px; }
 .connect-option span { font-size: 12.5px; color: var(--muted); }
 .connect-option:hover:not([disabled]), .connect-option:focus-visible { background: var(--primary-soft); outline: none; }
 .connect-option[disabled] { opacity: .5; cursor: not-allowed; }
+
+/* --- Gruppi e utenti -------------------------------------------------- */
+
+.crumbs { margin-bottom: 6px; }
+.page-tabs { margin: 0 0 -1px; }
+.page-tabs .conn-tab { text-decoration: none; }
+.tab-card { border-top-left-radius: 0; }
+.choice { display: flex; align-items: flex-start; gap: 10px; cursor: pointer; }
+.choice input { width: 16px; height: 16px; margin-top: 3px; accent-color: var(--primary); flex: none; }
+.choice-list { margin: 6px 0 18px; }
+.actions-start { justify-content: flex-start; margin-bottom: 12px; }
+.pick-form { margin-bottom: 14px; }
+.pick-select { height: auto; padding: 4px; }
+.pick-select option { padding: 4px 6px; border-radius: 4px; }
+.list-table td:first-child { width: 100%; }
+.empty-box { padding: 18px; border: 1px solid var(--border); border-radius: var(--radius); }
+.filter-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; }
+.filter-bar .input { width: auto; }
+.filter-bar input[type="search"] { flex: 1; min-width: 220px; }
+.bulk-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 8px 10px; margin-bottom: 10px; border-radius: var(--radius-sm); background: var(--primary-soft); }
+.bulk-bar .input { width: auto; }
+.table td.pick, .table th.pick { width: 28px; padding-right: 0; }
+.table td.pick input, .table th.pick input { width: 15px; height: 15px; accent-color: var(--primary); }
 
 /* --- Notifiche --------------------------------------------------------- */
 

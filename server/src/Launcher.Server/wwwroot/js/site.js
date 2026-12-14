@@ -193,6 +193,7 @@
     // La selezione resta passando da un cliente all'altro (sessionStorage della scheda).
     var offlineMax = parseInt(document.body.getAttribute("data-offline-max"), 10) || 0;
     var offlineMinutes = document.body.getAttribute("data-offline-minutes") || "60";
+    var canEditConnections = document.body.getAttribute("data-can-edit") === "on";
     var selectionBar = null;
     var selection = {};
     try { selection = JSON.parse(sessionStorage.getItem("launcher-selection")) || {}; } catch (e) { /* ignorato */ }
@@ -224,9 +225,12 @@
         };
         add("span", "selection-count", "");
         if (offlineMax > 0) { add("button", "btn btn-primary btn-sm", "", "data-offline-prepare"); }
-        add("button", "btn btn-secondary btn-sm", "Modifica in blocco", "data-bulk-edit");
-        add("button", "btn btn-secondary btn-sm", "Nascondi", "data-bulk-hide");
-        add("button", "btn btn-secondary btn-sm", "Mostra", "data-bulk-show");
+        // Modifiche solo se il gruppo può modificare le connessioni (il portale lo ricontrolla comunque).
+        if (canEditConnections) {
+            add("button", "btn btn-secondary btn-sm", "Modifica in blocco", "data-bulk-edit");
+            add("button", "btn btn-secondary btn-sm", "Nascondi", "data-bulk-hide");
+            add("button", "btn btn-secondary btn-sm", "Mostra", "data-bulk-show");
+        }
         add("button", "btn btn-ghost btn-sm", "Deseleziona", "data-selection-clear");
         return bar;
     }
@@ -252,8 +256,10 @@
         $(".selection-count", selectionBar).textContent = ids.length === 1 ? "1 selezionato" : ids.length + " selezionati";
         // "Nascondi" se tra i selezionati c'è un asset visibile, "Mostra" se ce n'è uno nascosto.
         var hiddenCount = ids.filter(function (id) { return selection[id].hidden === true; }).length;
-        $("[data-bulk-hide]", selectionBar).hidden = hiddenCount === ids.length;
-        $("[data-bulk-show]", selectionBar).hidden = hiddenCount === 0;
+        var hideButton = $("[data-bulk-hide]", selectionBar);
+        var showButton = $("[data-bulk-show]", selectionBar);
+        if (hideButton) { hideButton.hidden = hiddenCount === ids.length; }
+        if (showButton) { showButton.hidden = hiddenCount === 0; }
         var offlineButton = $("[data-offline-prepare]", selectionBar);
         if (offlineButton) {
             var withoutIp = ids.filter(function (id) { return !selection[id].direct; }).length;
@@ -635,6 +641,52 @@
         }
     });
 
+    // Elenchi a scelta multipla delle pagine admin: un campo di ricerca filtra le voci.
+    document.addEventListener("input", function (event) {
+        var filter = event.target.closest("[data-filter-options]");
+        if (!filter) { return; }
+        var select = document.getElementById(filter.getAttribute("data-filter-options"));
+        if (!select) { return; }
+        var terms = filter.value.toLowerCase().split(/\s+/).filter(Boolean);
+        Array.prototype.forEach.call(select.options, function (option) {
+            var text = option.textContent.toLowerCase();
+            option.hidden = !terms.every(function (t) { return text.indexOf(t) >= 0; });
+        });
+    });
+
+    // Scelte che si applicano subito (es. elenco dei consentiti o dei negati di un gruppo).
+    document.addEventListener("change", function (event) {
+        var form = event.target.closest("form[data-autosubmit]");
+        if (form && event.target.matches("input[type=radio], select")) { form.requestSubmit(); }
+    });
+
+    // Utenti: selezione multipla per spostare di gruppo o bloccare più utenti insieme.
+    var bulkUsers = $("[data-bulk-users]");
+    function renderBulkUsers() {
+        if (!bulkUsers) { return; }
+        var boxes = $$("[data-pick-user]");
+        var picked = boxes.filter(function (b) { return b.checked; }).length;
+        bulkUsers.hidden = picked === 0;
+        $("[data-bulk-users-count]", bulkUsers).textContent = picked === 1 ? "1 selezionato" : picked + " selezionati";
+        $$("[data-pick-all-users]").forEach(function (all) {
+            all.checked = boxes.length > 0 && picked === boxes.length;
+            all.indeterminate = picked > 0 && picked < boxes.length;
+        });
+    }
+    document.addEventListener("change", function (event) {
+        if (event.target.closest("[data-pick-all-users]")) {
+            $$("[data-pick-user]").forEach(function (b) { b.checked = event.target.checked; });
+        }
+        if (event.target.closest("[data-pick-user], [data-pick-all-users]")) { renderBulkUsers(); }
+        // Approvazione: il gruppo vale solo per i tecnici.
+        var approve = event.target.closest("[data-approve-form]");
+        if (approve && event.target.name === "admin") {
+            var admin = $('input[name="admin"]:checked', approve).value === "true";
+            $$(".approve-group select", approve).forEach(function (s) { s.disabled = admin; });
+        }
+    });
+    renderBulkUsers();
+
     function generatePassword() {
         // 20 caratteri senza simboli ambigui: sempre almeno una maiuscola, una minuscola e un numero.
         var sets = ["ABCDEFGHJKLMNPQRSTUVWXYZ", "abcdefghijkmnopqrstuvwxyz", "23456789"];
@@ -847,6 +899,11 @@
     document.addEventListener("submit", async function (event) {
         var form = event.target;
         if (form.matches("[data-confirm]") && !window.confirm(form.getAttribute("data-confirm"))) {
+            event.preventDefault();
+            return;
+        }
+        var submitter = event.submitter;
+        if (submitter && submitter.hasAttribute("data-confirm-click") && !window.confirm(submitter.getAttribute("data-confirm-click"))) {
             event.preventDefault();
             return;
         }

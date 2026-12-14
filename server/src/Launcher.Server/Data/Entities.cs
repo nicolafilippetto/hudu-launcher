@@ -58,11 +58,52 @@ public sealed class PortalUser
     public string? DisplayName { get; set; }
     public PortalUserStatus Status { get; set; }
     public bool IsAdmin { get; set; }
+    /// <summary>
+    /// Gruppo del tecnico (uno solo). Gli amministratori non hanno gruppo: vedono e fanno tutto.
+    /// null per un tecnico = gruppo predefinito.
+    /// </summary>
+    public int? GroupId { get; set; }
     public DateTimeOffset FirstSeenAt { get; set; }
     public DateTimeOffset? LastLoginAt { get; set; }
     public string? LastIp { get; set; }
     public DateTimeOffset? DecidedAt { get; set; }
     public string? DecidedBy { get; set; }
+}
+
+/// <summary>Come si usa l'elenco dei clienti di un gruppo.</summary>
+public enum GroupListMode
+{
+    /// <summary>Elenco dei negati: il gruppo vede tutti i clienti tranne quelli dell'elenco (anche i nuovi).</summary>
+    Deny = 0,
+    /// <summary>Elenco dei consentiti: il gruppo vede solo i clienti dell'elenco (i nuovi no).</summary>
+    Allow = 1,
+}
+
+/// <summary>
+/// Gruppo di tecnici: quali clienti vedono e cosa possono fare. Ogni tecnico è in un solo gruppo;
+/// gli amministratori sono fuori dai gruppi. Esiste sempre un gruppo predefinito, proposto
+/// all'approvazione e usato per i tecnici dei gruppi eliminati.
+/// </summary>
+public sealed class UserGroup
+{
+    public int Id { get; set; }
+    public required string Name { get; set; }
+    public GroupListMode Mode { get; set; }
+    public bool IsDefault { get; set; }
+    /// <summary>Può modificare le connessioni (matita, modifiche in blocco, nascondi, gateway del cliente).</summary>
+    public bool CanEditConnections { get; set; } = true;
+    /// <summary>Vede i collegamenti "Apri in Hudu" (portale e Launcher).</summary>
+    public bool CanOpenInHudu { get; set; } = true;
+    public DateTimeOffset CreatedAt { get; set; }
+    public DateTimeOffset UpdatedAt { get; set; }
+    public string? UpdatedBy { get; set; }
+}
+
+/// <summary>Cliente nell'elenco di un gruppo (consentito o negato secondo <see cref="UserGroup.Mode"/>).</summary>
+public sealed class GroupCompany
+{
+    public int GroupId { get; set; }
+    public int CompanyId { get; set; }
 }
 
 /// <summary>Impostazione del portale. I valori segreti sono cifrati.</summary>

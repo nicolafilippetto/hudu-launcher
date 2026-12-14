@@ -1,0 +1,220 @@
+@page "{id:int}"
+@model Launcher.Server.Pages.Admin.GroupModel
+@{
+    ViewData["Title"] = Model.Group.Name + " · Gruppi";
+    ViewData["AdminSection"] = "groups";
+    var group = Model.Group;
+    var allow = group.Mode == GroupListMode.Allow;
+    string TabClass(string tab) => Model.Tab == tab ? "conn-tab is-active" : "conn-tab";
+}
+<nav class="crumbs small muted"><a href="/Admin/Groups">Gruppi</a> / @group.Name</nav>
+<div class="page-head">
+    <div>
+        <h1>
+            @group.Name
+            @if (group.IsDefault)
+            {
+                <span class="chip chip-ok" title="Proposto all'approvazione dei nuovi utenti">predefinito</span>
+            }
+        </h1>
+        <p class="muted small">Ultima modifica @Format.Relative(group.UpdatedAt)@(group.UpdatedBy is null ? "" : $" da {group.UpdatedBy}")</p>
+    </div>
+    <div class="actions">
+        <button type="button" class="btn btn-secondary" data-open-dialog="group-rename"><svg><use href="#i-pencil" /></svg>Rinomina</button>
+        <form method="post" asp-page-handler="Duplicate" asp-route-id="@group.Id" class="inline">
+            <button class="btn btn-secondary" type="submit"><svg><use href="#i-copy" /></svg>Duplica</button>
+        </form>
+        @if (!group.IsDefault)
+        {
+            <form method="post" asp-page-handler="MakeDefault" asp-route-id="@group.Id" class="inline"
+                  data-confirm="Rendere &quot;@group.Name&quot; il gruppo predefinito? Verrà proposto a ogni nuova approvazione.">
+                <button class="btn btn-secondary" type="submit">Rendi predefinito</button>
+            </form>
+            <form method="post" asp-page-handler="Delete" asp-route-id="@group.Id" class="inline"
+                  data-confirm="Eliminare il gruppo &quot;@group.Name&quot;? I suoi tecnici passano al gruppo predefinito.">
+                <button class="btn btn-danger" type="submit"><svg><use href="#i-trash" /></svg>Elimina gruppo</button>
+            </form>
+        }
+    </div>
+</div>
+
+<dialog class="modal modal-sm" id="group-rename" aria-label="Rinomina il gruppo">
+    <header class="modal-head">
+        <h2>Rinomina il gruppo</h2>
+        <button type="button" class="btn btn-ghost btn-icon" data-close-modal title="Chiudi"><svg><use href="#i-x" /></svg></button>
+    </header>
+    <form method="post" asp-page-handler="Rename" asp-route-id="@group.Id" class="modal-pad stack">
+        <label class="field"><span>Nome</span><input class="input" name="name" value="@group.Name" maxlength="100" required autocomplete="off" /></label>
+        <div class="actions"><button class="btn btn-primary" type="submit">Salva</button></div>
+    </form>
+</dialog>
+
+<nav class="conn-tabs page-tabs" aria-label="Sezioni del gruppo">
+    <a class="@TabClass("members")" href="/Admin/Group/@group.Id?tab=members"><svg><use href="#i-users" /></svg><span>Membri</span><span class="count">@Model.Members.Count</span></a>
+    <a class="@TabClass("customers")" href="/Admin/Group/@group.Id?tab=customers"><svg><use href="#i-building" /></svg><span>Clienti</span></a>
+    <a class="@TabClass("access")" href="/Admin/Group/@group.Id?tab=access"><svg><use href="#i-shield" /></svg><span>Permessi</span></a>
+</nav>
+
+@if (Model.Tab == "customers")
+{
+    <section class="card tab-card">
+        <h2 class="card-title">Clienti</h2>
+        <p class="muted small">Scegli quali clienti questo gruppo può o non può vedere. Vale per il portale e per il Launcher (connessioni, cache offline, accesso web).</p>
+        <form method="post" asp-page-handler="Mode" asp-route-id="@group.Id" class="stack choice-list" data-autosubmit>
+            <label class="choice">
+                <input type="radio" name="mode" value="allow" checked="@allow" />
+                <span><strong>Elenco dei consentiti</strong><br /><span class="muted small">Il gruppo vede <strong>solo</strong> i clienti dell'elenco. I clienti nuovi in Hudu non si vedono finché non li aggiungi.</span></span>
+            </label>
+            <label class="choice">
+                <input type="radio" name="mode" value="deny" checked="@(!allow)" />
+                <span><strong>Elenco dei negati</strong><br /><span class="muted small">Il gruppo vede tutti i clienti <strong>tranne</strong> quelli dell'elenco. I clienti nuovi in Hudu si vedono subito.</span></span>
+            </label>
+            <noscript><div class="actions"><button class="btn btn-secondary btn-sm" type="submit">Applica</button></div></noscript>
+        </form>
+
+        <h3 class="section-title">@(allow ? "Clienti che il gruppo può vedere" : "Clienti che il gruppo non può vedere")</h3>
+        <p class="muted small">
+            @(allow
+                ? "Con l'elenco dei consentiti i tecnici del gruppo vedono solo i clienti aggiunti qui."
+                : "Con l'elenco dei negati i tecnici del gruppo non vedono i clienti aggiunti qui. Tutti gli altri sono visibili.")
+        </p>
+        <div class="actions actions-start">
+            <form method="post" asp-page-handler="AddAllCompanies" asp-route-id="@group.Id" class="inline"
+                  data-confirm="Aggiungere all'elenco tutti i clienti presenti ora?">
+                <button class="btn btn-secondary btn-sm" type="submit">Aggiungi tutti i clienti</button>
+            </form>
+            <form method="post" asp-page-handler="RemoveAllCompanies" asp-route-id="@group.Id" class="inline"
+                  data-confirm="Togliere tutti i clienti dall'elenco?">
+                <button class="btn btn-danger btn-sm" type="submit" disabled="@(Model.ListedCompanies.Count == 0)">Togli tutti i clienti</button>
+            </form>
+        </div>
+
+        <form method="post" asp-page-handler="AddCompanies" asp-route-id="@group.Id" class="stack pick-form">
+            <label class="field">
+                <span>Aggiungi clienti</span>
+                <input class="input" type="search" placeholder="Cerca per filtrare l'elenco…" data-filter-options="group-company-pick" aria-label="Filtra i clienti" />
+            </label>
+            <select class="input pick-select" id="group-company-pick" name="companyIds" multiple size="8" aria-label="Clienti da aggiungere">
+                @foreach (var company in Model.OtherCompanies)
+                {
+                    <option value="@company.Id">@company.Name</option>
+                }
+            </select>
+            <div class="actions">
+                <span class="muted small">Ctrl o Maiusc per sceglierne più di uno.</span>
+                <button class="btn btn-primary" type="submit" disabled="@(Model.OtherCompanies.Count == 0)"><svg><use href="#i-plus" /></svg>Aggiungi</button>
+            </div>
+        </form>
+
+        @if (Model.ListedCompanies.Count == 0)
+        {
+            <div class="empty-box muted">
+                @(allow ? "Nessuno. Il gruppo non vede alcun cliente." : "Nessuno. Il gruppo non ha restrizioni: vede tutti i clienti.")
+            </div>
+        }
+        else
+        {
+            <div class="table-wrap">
+                <table class="table table-compact list-table">
+                    <tbody>
+                        @foreach (var company in Model.ListedCompanies)
+                        {
+                            <tr>
+                                <td>@(company.Name ?? $"Cliente {company.Id}") @if (company.Name is null) { <span class="chip">non più in Hudu</span> }</td>
+                                <td class="row-actions">
+                                    <form method="post" asp-page-handler="RemoveCompany" asp-route-id="@group.Id" class="inline">
+                                        <input type="hidden" name="companyId" value="@company.Id" />
+                                        <button class="btn btn-ghost btn-sm" type="submit" title="Togli dall'elenco"><svg><use href="#i-x" /></svg>Togli</button>
+                                    </form>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </section>
+}
+else if (Model.Tab == "access")
+{
+    <section class="card tab-card">
+        <h2 class="card-title">Permessi</h2>
+        <p class="muted small">Cosa possono fare i tecnici del gruppo, oltre a collegarsi ai clienti che vedono.</p>
+        <form method="post" asp-page-handler="Permissions" asp-route-id="@group.Id" class="stack">
+            <label class="choice">
+                <input type="checkbox" name="canEditConnections" value="true" checked="@group.CanEditConnections" />
+                <span><strong>Modificare le connessioni</strong><br /><span class="muted small">Pulsante con la matita, "Sistema", modifiche in blocco, nascondi/mostra e gateway RustDesk del cliente. Senza, le connessioni si usano così come sono.</span></span>
+            </label>
+            <label class="choice">
+                <input type="checkbox" name="canOpenInHudu" value="true" checked="@group.CanOpenInHudu" />
+                <span><strong>Aprire in Hudu</strong><br /><span class="muted small">Collegamenti "Apri in Hudu" di clienti e asset, nel portale e nel Launcher. Toglierli non toglie l'accesso a Hudu: quello si gestisce in Hudu.</span></span>
+            </label>
+            <div class="actions"><button class="btn btn-primary" type="submit">Salva i permessi</button></div>
+        </form>
+    </section>
+}
+else
+{
+    <section class="card tab-card">
+        <h2 class="card-title">Membri <span class="count">@Model.Members.Count</span></h2>
+        <p class="muted small">
+            Ogni tecnico è in un solo gruppo: aggiungerlo qui lo toglie dal gruppo in cui si trova.
+            @if (!group.IsDefault)
+            {
+                <text>Chi viene tolto torna nel gruppo predefinito.</text>
+            }
+            Gli amministratori non hanno gruppo.
+        </p>
+        @if (Model.Candidates.Count > 0)
+        {
+            <form method="post" asp-page-handler="AddMembers" asp-route-id="@group.Id" class="stack pick-form">
+                <label class="field">
+                    <span>Aggiungi tecnici</span>
+                    <input class="input" type="search" placeholder="Cerca per filtrare l'elenco…" data-filter-options="group-member-pick" aria-label="Filtra i tecnici" />
+                </label>
+                <select class="input pick-select" id="group-member-pick" name="userIds" multiple size="6" aria-label="Tecnici da aggiungere">
+                    @foreach (var candidate in Model.Candidates)
+                    {
+                        <option value="@candidate.User.Id">@(candidate.User.DisplayName ?? candidate.User.Email) · @candidate.User.Email (ora in @candidate.CurrentGroup)</option>
+                    }
+                </select>
+                <div class="actions">
+                    <span class="muted small">Ctrl o Maiusc per sceglierne più di uno.</span>
+                    <button class="btn btn-primary" type="submit"><svg><use href="#i-plus" /></svg>Aggiungi al gruppo</button>
+                </div>
+            </form>
+        }
+
+        @if (Model.Members.Count == 0)
+        {
+            <div class="empty-box muted">Nessun tecnico in questo gruppo.</div>
+        }
+        else
+        {
+            <div class="table-wrap">
+                <table class="table table-compact">
+                    <thead><tr><th>Nome</th><th>Email</th><th>Ultimo accesso</th><th></th></tr></thead>
+                    <tbody>
+                        @foreach (var user in Model.Members)
+                        {
+                            <tr>
+                                <td><strong>@(user.DisplayName ?? "—")</strong></td>
+                                <td>@user.Email</td>
+                                <td class="small muted">@(user.LastLoginAt is null ? "—" : Format.Relative(user.LastLoginAt.Value))</td>
+                                <td class="row-actions">
+                                    @if (!group.IsDefault)
+                                    {
+                                        <form method="post" asp-page-handler="RemoveMember" asp-route-id="@group.Id" class="inline">
+                                            <input type="hidden" name="userId" value="@user.Id" />
+                                            <button class="btn btn-ghost btn-sm" type="submit" title="Riporta nel gruppo predefinito"><svg><use href="#i-x" /></svg>Togli</button>
+                                        </form>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </section>
+}

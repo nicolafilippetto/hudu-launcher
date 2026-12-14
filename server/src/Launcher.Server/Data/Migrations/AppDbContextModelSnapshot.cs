@@ -14,12 +14,12 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261112001613_NoGateway";
+    public override string LastMigrationId => "20261214230956_Groups";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
 #pragma warning disable 612, 618
-        modelBuilder.HasAnnotation("ProductVersion", "11.0.0");
+        modelBuilder.HasAnnotation("ProductVersion", "11.0.1");
 
         modelBuilder.Entity("Launcher.Server.Data.AdminEntry", b =>
             {
@@ -439,6 +439,19 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("Favorites");
             });
 
+        modelBuilder.Entity("Launcher.Server.Data.GroupCompany", b =>
+            {
+                b.Property<int>("GroupId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<int>("CompanyId")
+                    .HasColumnType("INTEGER");
+
+                b.HasKey("GroupId", "CompanyId");
+
+                b.ToTable("GroupCompanies");
+            });
+
         modelBuilder.Entity("Launcher.Server.Data.LauncherClient", b =>
             {
                 b.Property<string>("Email")
@@ -517,6 +530,9 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.Property<long>("FirstSeenAt")
                     .HasColumnType("INTEGER");
 
+                b.Property<int?>("GroupId")
+                    .HasColumnType("INTEGER");
+
                 b.Property<bool>("IsAdmin")
                     .HasColumnType("INTEGER");
 
@@ -540,6 +556,8 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("TEXT");
 
                 b.HasKey("Id");
+
+                b.HasIndex("GroupId");
 
                 b.HasIndex("Status");
 
@@ -648,6 +666,46 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("ExpiresAt");
 
                 b.ToTable("Tickets");
+            });
+
+        modelBuilder.Entity("Launcher.Server.Data.UserGroup", b =>
+            {
+                b.Property<int>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("INTEGER");
+
+                b.Property<bool>("CanEditConnections")
+                    .HasColumnType("INTEGER");
+
+                b.Property<bool>("CanOpenInHudu")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("CreatedAt")
+                    .HasColumnType("INTEGER");
+
+                b.Property<bool>("IsDefault")
+                    .HasColumnType("INTEGER");
+
+                b.Property<int>("Mode")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("Name")
+                    .IsRequired()
+                    .HasMaxLength(100)
+                    .HasColumnType("TEXT");
+
+                b.Property<long>("UpdatedAt")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("UpdatedBy")
+                    .HasColumnType("TEXT");
+
+                b.HasKey("Id");
+
+                b.HasIndex("Name")
+                    .IsUnique();
+
+                b.ToTable("UserGroups");
             });
 
         modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRole", b =>

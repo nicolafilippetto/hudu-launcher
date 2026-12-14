@@ -24,7 +24,9 @@ i valori da inserire e i problemi frequenti, è in **[ENTRA.md](ENTRA.md)**. In 
 
 **Chi entra lo decide anche il portale.** Al primo accesso con Microsoft 365 l'utente resta *in
 attesa* (nessun accesso) finché un amministratore non lo approva in **Amministrazione → Utenti**,
-come tecnico o come amministratore. Gli utenti sono riconosciuti dal loro *object ID* Entra, non
+come amministratore oppure come tecnico in un **gruppo** (Amministrazione → Gruppi), che decide
+quali clienti vede e cosa può fare. Il gruppo *Default* (elenco dei negati vuoto: tutti i clienti)
+è quello proposto all'inizio, e dopo l'aggiornamento contiene tutti i tecnici già approvati. Gli utenti sono riconosciuti dal loro *object ID* Entra, non
 dall'email; bloccarli o rimuoverli toglie l'accesso al portale e al Launcher entro un minuto. Così
 un errore di configurazione in Entra (ad esempio l'assegnazione obbligatoria dimenticata) non apre
 il portale a tutto il tenant.
@@ -267,7 +269,7 @@ leggono più (vanno reinseriti dalla sezione admin).
    nell'editor si può scegliere di usare l'IP. Senza FQDN nell'IPAM si usa l'IP.
 6. **Accessi di emergenza**: crearne almeno un secondo (password robusta + app di autenticazione).
 7. Entrare con **Accedi con Microsoft 365**: la richiesta finisce in attesa. Con l'accesso di
-   emergenza approvarla in **Utenti → Come admin**; da quel momento l'accesso locale serve solo per
+   emergenza approvarla in **Utenti → Approva… → Amministratore**; da quel momento l'accesso locale serve solo per
    le emergenze. I colleghi che entrano dopo si approvano allo stesso modo (il pulsante Admin mostra
    quante richieste sono in attesa).
 

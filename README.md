@@ -73,6 +73,10 @@ Ogni connessione, e ogni credenziale consegnata, finisce nel registro accessi de
   tempo limitato, utilizzabili anche senza internet.
 - **Accesso con Microsoft 365** (Entra ID) con approvazione dei nuovi utenti nel portale, credenziale
   dell'app con certificato e accessi di emergenza locali con MFA.
+- **Gruppi di tecnici** come in Hudu: ogni gruppo vede i clienti di un elenco dei *consentiti* (solo
+  quelli) o dei *negati* (tutti tranne quelli), e può avere o no la modifica delle connessioni e i
+  collegamenti "Apri in Hudu". Il controllo è nel portale e vale anche per il Launcher. Utenti con
+  ricerca, filtri e modifiche multiple; all'approvazione si sceglie il gruppo.
 - **Launcher distribuito dal portale**: MSI per utente (anche per Intune) incluso nell'immagine Docker,
   aggiornamenti automatici firmati, versione e ultimo uso per utente, versione minima obbligatoria.
 - **Avvio rapido**: in background il Launcher tiene pronto l'accesso Microsoft 365 e, poco dopo

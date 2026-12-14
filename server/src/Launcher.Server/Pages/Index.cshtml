@@ -24,7 +24,9 @@
                 }
                 @if (Model.Companies.Count == 0)
                 {
-                    <p class="muted small pad">Nessun cliente in cache. Un admin deve configurare Hudu e lanciare la sincronizzazione.</p>
+                    <p class="muted small pad">@(User.IsAdmin()
+                        ? "Nessun cliente in cache. Configura Hudu e lancia la sincronizzazione."
+                        : "Nessun cliente disponibile: se te ne servono, chiedi a un amministratore di aggiungerli al tuo gruppo.")</p>
                 }
             </nav>
         </div>
@@ -42,7 +44,7 @@
         }
         else if (Model.CompanyId is not null)
         {
-            <div class="empty"><h2>Cliente non trovato</h2><p class="muted">Forse è stato rimosso da Hudu.</p></div>
+            <div class="empty"><h2>Cliente non trovato</h2><p class="muted">Forse è stato rimosso da Hudu, oppure non è tra i clienti del tuo gruppo.</p></div>
         }
         else if (Model.Home is not null)
         {

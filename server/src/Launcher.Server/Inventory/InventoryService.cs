@@ -1,4 +1,5 @@
 using Launcher.Server.Data;
+using Launcher.Server.Security;
 using Microsoft.EntityFrameworkCore;
 
 namespace Launcher.Server.Inventory;
@@ -9,13 +10,18 @@ public sealed record CompanyView(CachedCompany Company, string? GatewayPeerId, s
     bool NoRustDesk = false);
 
 /// <summary>Letture dell'inventario in cache per il portale e per il connettore.</summary>
-public sealed class InventoryService(AppDbContext db, Settings.SettingsService settings)
+/// <remarks>
+/// Ogni lettura per un utente passa dal suo accesso (<see cref="AccessService"/>): i clienti che il suo
+/// gruppo non vede non esistono, né nel portale né per il Launcher.
+/// </remarks>
+public sealed class InventoryService(AppDbContext db, Settings.SettingsService settings, AccessService access)
 {
     public const int SearchLimit = 60;
 
-    public async Task<IReadOnlyList<CompanySummary>> GetCompaniesAsync(CancellationToken ct)
+    public async Task<IReadOnlyList<CompanySummary>> GetCompaniesAsync(string userEmail, CancellationToken ct)
     {
-        var counts = await db.Assets.Where(a => a.IsConnectable)
+        var scope = await access.ForEmailAsync(userEmail, ct);
+        var counts = await scope.Visible(db.Assets).Where(a => a.IsConnectable)
             .GroupBy(a => a.CompanyId)
             .Select(g => new { g.Key, Count = g.Count() })
             .ToDictionaryAsync(x => x.Key, x => x.Count, ct);
@@ -33,7 +39,7 @@ public sealed class InventoryService(AppDbContext db, Settings.SettingsService s
     public async Task<CompanyView?> GetCompanyAsync(int companyId, string userEmail, bool includeHidden, CancellationToken ct)
     {
         var company = await db.Companies.AsNoTracking().FirstOrDefaultAsync(c => c.Id == companyId, ct);
-        if (company is null)
+        if (company is null || !(await access.ForEmailAsync(userEmail, ct)).CanSee(companyId))
         {
             return null;
         }
@@ -61,7 +67,7 @@ public sealed class InventoryService(AppDbContext db, Settings.SettingsService s
             return [];
         }
 
-        IQueryable<CachedAsset> q = db.Assets.AsNoTracking().Where(a => a.IsConnectable);
+        IQueryable<CachedAsset> q = (await access.ForEmailAsync(userEmail, ct)).Visible(db.Assets.AsNoTracking()).Where(a => a.IsConnectable);
         if (companyId is { } id)
         {
             q = q.Where(a => a.CompanyId == id);
@@ -79,7 +85,7 @@ public sealed class InventoryService(AppDbContext db, Settings.SettingsService s
     public async Task<IReadOnlyList<ResolvedAsset>> GetFavoritesAsync(string userEmail, CancellationToken ct)
     {
         var ids = await db.Favorites.Where(f => f.UserEmail == userEmail).Select(f => f.AssetId).ToListAsync(ct);
-        var assets = await db.Assets.AsNoTracking().Where(a => ids.Contains(a.Id)).OrderBy(a => a.Name).ToListAsync(ct);
+        var assets = await (await access.ForEmailAsync(userEmail, ct)).Visible(db.Assets.AsNoTracking()).Where(a => ids.Contains(a.Id)).OrderBy(a => a.Name).ToListAsync(ct);
         return await ResolveManyAsync(assets, userEmail, ct);
     }
 
@@ -92,14 +98,14 @@ public sealed class InventoryService(AppDbContext db, Settings.SettingsService s
             .Take(100)
             .ToListAsync(ct);
         var ordered = ids.Distinct().Take(count).ToList();
-        var assets = await db.Assets.AsNoTracking().Where(a => ordered.Contains(a.Id)).ToListAsync(ct);
+        var assets = await (await access.ForEmailAsync(userEmail, ct)).Visible(db.Assets.AsNoTracking()).Where(a => ordered.Contains(a.Id)).ToListAsync(ct);
         var resolved = await ResolveManyAsync(assets, userEmail, ct);
         return resolved.OrderBy(a => ordered.IndexOf(a.Asset.Id)).ToList();
     }
 
     public async Task<ResolvedAsset?> GetAssetAsync(int assetId, string userEmail, CancellationToken ct)
     {
-        var asset = await db.Assets.AsNoTracking().FirstOrDefaultAsync(a => a.Id == assetId, ct);
+        var asset = await (await access.ForEmailAsync(userEmail, ct)).Visible(db.Assets.AsNoTracking()).FirstOrDefaultAsync(a => a.Id == assetId, ct);
         if (asset is null)
         {
             return null;
@@ -111,7 +117,7 @@ public sealed class InventoryService(AppDbContext db, Settings.SettingsService s
 
     public async Task<IReadOnlyList<ResolvedAsset>> GetAssetsAsync(IReadOnlyCollection<int> assetIds, string userEmail, CancellationToken ct)
     {
-        var assets = await db.Assets.AsNoTracking().Where(a => assetIds.Contains(a.Id)).OrderBy(a => a.Name).ToListAsync(ct);
+        var assets = await (await access.ForEmailAsync(userEmail, ct)).Visible(db.Assets.AsNoTracking()).Where(a => assetIds.Contains(a.Id)).OrderBy(a => a.Name).ToListAsync(ct);
         return await ResolveManyAsync(assets, userEmail, ct);
     }
 

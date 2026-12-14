@@ -1,6 +1,8 @@
 @inject Launcher.Server.Pages.LayoutInfo Info
 @model EditorViewModel
+@inject Launcher.Server.Security.AccessService AccessService
 @{
+    var access = await AccessService.ForUserAsync(User);
     var asset = Model.Asset.Asset;
     var setting = Model.Asset.Setting;
     var primary = Model.Asset.Primary;
@@ -96,7 +98,7 @@
             {
                 <span>Per ora si usa @asset.PrimaryIp dal campo del layout.</span>
             }
-            @if (asset.HuduUrl is not null)
+            @if (asset.HuduUrl is not null && access.CanOpenInHudu)
             {
                 <a href="@asset.HuduUrl" target="_blank" rel="noopener noreferrer">Apri in Hudu</a>
             }

@@ -266,7 +266,7 @@ public static class ApiEndpoints
     public static string BuildLaunchUrl(string token, string portalOrigin, string authMethod, string action = "connect") =>
         $"{ProtocolScheme}://{action}?ticket={Uri.EscapeDataString(token)}&portal={Uri.EscapeDataString(portalOrigin)}&auth={authMethod}";
 
-    private static async Task<IResult> ToggleFavoriteAsync(int assetId, HttpContext http, AppDbContext db, CancellationToken ct)
+    private static async Task<IResult> ToggleFavoriteAsync(int assetId, HttpContext http, AppDbContext db, AccessService access, CancellationToken ct)
     {
         var email = http.User.GetEmail()!;
         var existing = await db.Favorites.FindAsync([email, assetId], ct);
@@ -274,7 +274,7 @@ public static class ApiEndpoints
         {
             db.Favorites.Remove(existing);
         }
-        else if (await db.Assets.AnyAsync(a => a.Id == assetId, ct))
+        else if (await (await access.ForEmailAsync(email, ct)).Visible(db.Assets).AnyAsync(a => a.Id == assetId, ct))
         {
             db.Favorites.Add(new Favorite { UserEmail = email, AssetId = assetId, CreatedAt = DateTimeOffset.UtcNow });
         }
@@ -312,7 +312,7 @@ public static class ApiEndpoints
     private static async Task<IResult> RedeemAsync(
         RedeemRequest request, HttpContext http, TicketService tickets, InventoryService inventory, HuduClient hudu,
         SettingsService settings, PortalPrincipalFactory principals, AuditService audit, WebLoginService webLogins,
-        LauncherClients clients, ILogger<TicketService> logger, CancellationToken ct)
+        LauncherClients clients, AccessService access, ILogger<TicketService> logger, CancellationToken ct)
     {
         if (await RequireLauncherVersionAsync(http, settings, audit, ct) is { } outdated)
         {
@@ -345,8 +345,9 @@ public static class ApiEndpoints
                 statusCode: StatusCodes.Status426UpgradeRequired);
         }
 
+        var canOpenInHudu = (await access.ForEmailAsync(email, ct)).CanOpenInHudu;
         var (response, credentialNote) = await BuildConnectionAsync(asset, connection, ticket.Direct, settings, hudu, inventory, logger, ct,
-            legacyWebTarget: !SplitsWebAddress(LauncherClients.VersionOf(http)));
+            legacyWebTarget: !SplitsWebAddress(LauncherClients.VersionOf(http)), canOpenInHudu: canOpenInHudu);
         if (response.Web is { Login: not "off" } && connection.HostFromHudu)
         {
             // Pagina web: solo nome e utente delle credenziali candidate, più l'autorizzazione per chiedere
@@ -475,7 +476,7 @@ public static class ApiEndpoints
     private static async Task<IResult> RedeemOfflineAsync(
         RedeemRequest request, HttpContext http, TicketService tickets, InventoryService inventory, HuduClient hudu,
         SettingsService settings, PortalPrincipalFactory principals, AuditService audit, LauncherClients clients,
-        ILogger<TicketService> logger, CancellationToken ct)
+        AccessService access, ILogger<TicketService> logger, CancellationToken ct)
     {
         if (await RequireLauncherVersionAsync(http, settings, audit, ct) is { } outdated)
         {
@@ -496,6 +497,7 @@ public static class ApiEndpoints
         }
 
         var connections = new List<RedeemResponse>();
+        var canOpenInHudu = (await access.ForEmailAsync(ticket.UserEmail, ct)).CanOpenInHudu;
         foreach (var assetId in TicketService.OfflineAssetIds(ticket).Take(settings.Portal.OfflineMaxAssets))
         {
             var asset = await inventory.GetAssetAsync(assetId, ticket.UserEmail, ct);
@@ -508,7 +510,7 @@ public static class ApiEndpoints
             foreach (var connection in asset.Connections.Where(c => c.CanConnectDirect && LauncherSupports(LauncherClients.VersionOf(http), c.Protocol)))
             {
                 var (response, credentialNote) = await BuildConnectionAsync(asset, connection, direct: true, settings, hudu, inventory, logger, ct,
-                    legacyWebTarget: !SplitsWebAddress(LauncherClients.VersionOf(http)));
+                    legacyWebTarget: !SplitsWebAddress(LauncherClients.VersionOf(http)), canOpenInHudu: canOpenInHudu);
                 connections.Add(response);
                 notes.Add($"{connection.Label}: {credentialNote}");
             }
@@ -589,7 +591,7 @@ public static class ApiEndpoints
     /// <summary>Dati di una connessione per il Launcher, con la credenziale letta da Hudu in quel momento.</summary>
     private static async Task<(RedeemResponse Response, string CredentialNote)> BuildConnectionAsync(
         ResolvedAsset asset, ResolvedConnection connection, bool direct, SettingsService settings, HuduClient hudu, InventoryService inventory,
-        ILogger logger, CancellationToken ct, bool legacyWebTarget = false)
+        ILogger logger, CancellationToken ct, bool legacyWebTarget = false, bool canOpenInHudu = true)
     {
         var gatewayName = direct ? null : await inventory.GetPeerNameAsync(connection.GatewayPeerId!, ct);
         RedeemCredential? credential = null;
@@ -630,7 +632,8 @@ public static class ApiEndpoints
                 ? RdpOptionCatalog.Resolve(settings.RdpDefaults, RdpOptionCatalog.Parse(connection.Settings.Rdp))
                 : null,
             connection.Protocol is ConnectionProtocol.Ssh or ConnectionProtocol.Telnet ? settings.Terminal : null,
-            asset.Asset.HuduUrl,
+            // "Apri in Hudu" nel Launcher solo se il gruppo lo consente.
+            canOpenInHudu ? asset.Asset.HuduUrl : null,
             connection.WebUrl is { } webUrl
                 ? WebOptionCatalog.Resolve(webUrl, settings.WebDefaults, WebOptionCatalog.Catalog.Parse(connection.Settings.Web))
                 : null,

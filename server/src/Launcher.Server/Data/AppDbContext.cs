@@ -13,6 +13,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : Ident
 {
     public DbSet<AdminEntry> Admins => Set<AdminEntry>();
     public DbSet<PortalUser> PortalUsers => Set<PortalUser>();
+    public DbSet<UserGroup> UserGroups => Set<UserGroup>();
+    public DbSet<GroupCompany> GroupCompanies => Set<GroupCompany>();
     public DbSet<Setting> Settings => Set<Setting>();
     public DbSet<BrandingAsset> Branding => Set<BrandingAsset>();
     public DbSet<LayoutConfig> LayoutConfigs => Set<LayoutConfig>();
@@ -50,7 +52,14 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : Ident
             e.Property(x => x.ObjectId).HasMaxLength(64);
             e.Property(x => x.Email).HasMaxLength(320);
             e.Property(x => x.DisplayName).HasMaxLength(256);
+            e.HasIndex(x => x.GroupId);
         });
+        builder.Entity<UserGroup>(e =>
+        {
+            e.Property(x => x.Name).HasMaxLength(100);
+            e.HasIndex(x => x.Name).IsUnique();
+        });
+        builder.Entity<GroupCompany>().HasKey(x => new { x.GroupId, x.CompanyId });
         builder.Entity<Setting>().HasKey(x => x.Key);
         builder.Entity<BrandingAsset>().HasKey(x => x.Kind);
         builder.Entity<LayoutConfig>(e =>

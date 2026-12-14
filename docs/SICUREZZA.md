@@ -34,6 +34,16 @@ server (se la licenza lo consente), rotazione periodica, alert sugli accessi API
   assoluta: il ricontrollo di ogni minuto non la allunga). Non si possono approvare due utenti con la
   stessa email. In Entra restano consigliati assegnazione utente obbligatoria e Accesso condizionale
   con MFA: le due barriere sono indipendenti.
+- **Gruppi**: ogni tecnico è in un solo gruppo (gli amministratori in nessuno: vedono tutto). Il
+  gruppo ha un elenco di clienti *consentiti* (vede solo quelli) o *negati* (vede tutti gli altri,
+  compresi i clienti nuovi di Hudu) e due permessi: modificare le connessioni e vedere i collegamenti
+  "Apri in Hudu". Il controllo è lato server in un punto solo (`AccessService`, applicato a ogni
+  lettura dell'inventario per utente): ricerca, pagine, editor, modifiche in blocco, preferiti,
+  creazione **e riscatto** dei biglietti, cache offline e accesso web. Un cliente fuori dal gruppo
+  risponde come inesistente; un cambio di gruppo vale dalla richiesta successiva, anche per un
+  biglietto già emesso. Per i gruppi ristretti (es. consulenti esterni) conviene l'elenco dei
+  consentiti: un cliente nuovo resta invisibile finché non lo si aggiunge. Ogni modifica a gruppi e
+  appartenenze è nel registro (`group.*`, `user.group`).
 - **Accessi di emergenza**: utenti locali, sempre admin, password + MFA TOTP, solo da reti interne: la
   rete si controlla alla password, ai passi MFA e a ogni richiesta della sessione (al massimo 4 ore).
   Cambio password o MFA chiudono le sessioni aperte (security stamp); i codici MFA errati contano per il
@@ -129,7 +139,7 @@ server (se la licenza lo consente), rotazione periodica, alert sugli accessi API
 | SAST multi-linguaggio e segreti | Semgrep 1.182 (regole C#, JavaScript, OWASP Top 10, segreti, Dockerfile, GitHub Actions) | 6 segnalazioni: 4 corrette (attesa sugli aggiornamenti Dependabot), 2 falsi positivi motivati nel codice → **0 aperte** |
 | Dipendenze | `dotnet list package --vulnerable` + Dependabot | Nessuna libreria vulnerabile |
 | DAST | OWASP ZAP 2.16.1, scansione attiva **con sessione da amministratore**, in modalità produzione | 1 difetto reale: il pulsante Esci non inviava il token antiforgery (logout in errore, nessun rischio CSRF perché la richiesta veniva rifiutata) → **corretto e coperto da test**. Altri avvisi analizzati: falsi positivi ("XSLT" dal testo "Microsoft 365") o comportamenti voluti (IP dei clienti mostrati ai tecnici autenticati) |
-| Test automatici | 166 test server, 143 Launcher | Includono: biglietti rubati/scaduti/riusati, token di altro tenant o senza scope, utenti in attesa o bloccati, asserzione del certificato, solo lettura verso Hudu, antiforgery, ruoli, autorizzazioni dell'accesso web (scadute, di altro utente, credenziali non proposte), versione minima del Launcher, firme del feed degli aggiornamenti (ECDSA e ML-DSA, anche con la seconda tolta), nomi di file non ammessi nel download |
+| Test automatici | 174 test server, 143 Launcher | Includono: visibilità dei clienti per gruppo (consentiti e negati, anche al riscatto e offline) e permessi di modifica, biglietti rubati/scaduti/riusati, token di altro tenant o senza scope, utenti in attesa o bloccati, asserzione del certificato, solo lettura verso Hudu, antiforgery, ruoli, autorizzazioni dell'accesso web (scadute, di altro utente, credenziali non proposte), versione minima del Launcher, firme del feed degli aggiornamenti (ECDSA e ML-DSA, anche con la seconda tolta), nomi di file non ammessi nel download |
 
 In CI (GitHub Actions) girano a ogni modifica, e ogni settimana anche senza modifiche:
 
