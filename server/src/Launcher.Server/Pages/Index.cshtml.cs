@@ -72,7 +72,8 @@ public sealed record BulkEditorViewModel(
     IReadOnlyList<ResolvedAsset> Assets,
     IReadOnlyList<CachedPassword>? Passwords,
     BulkForm Form,
-    IReadOnlyList<string> Errors);
+    IReadOnlyList<string> Errors,
+    IReadOnlyList<PersonalOption>? Personal = null);
 
 public sealed record EditorViewModel(
     ResolvedAsset Asset,
@@ -83,7 +84,8 @@ public sealed record EditorViewModel(
     IReadOnlyDictionary<string, string> RdpDefaults,
     IReadOnlyDictionary<string, string> WebDefaults,
     ExtraConnection? ConsoleRow,
-    (ConnectionProtocol Protocol, string Host, int Port, string? Url)? HuduConsole)
+    (ConnectionProtocol Protocol, string Host, int Port, string? Url)? HuduConsole,
+    IReadOnlyList<PersonalOption>? Personal = null)
 {
     public bool HasConsole => HuduConsole is not null || ConsoleRow is not null;
 }
@@ -236,6 +238,8 @@ public sealed class IndexModel(InventoryService inventory, AppDbContext db, Audi
         var companyPasswords = (await inventory.GetLinkedPasswordsAsync(asset, ct)).Select(p => p.Id)
             .Concat(await db.AssetSettings.AsNoTracking().Where(s => s.AssetId == asset.Id && s.PasswordId != null).Select(s => s.PasswordId!.Value).ToListAsync(ct))
             .Concat(await db.ExtraConnections.AsNoTracking().Where(e => e.AssetId == asset.Id && e.PasswordId != null).Select(e => e.PasswordId!.Value).ToListAsync(ct))
+            // Credenziali personali previste per il cliente: salvate come ID negativi.
+            .Concat((await inventory.GetPersonalOptionsAsync(asset.CompanyId, Email, ct)).Select(o => PersonalCredentialRef.ToPasswordId(o.Id)))
             .Distinct()
             .ToList();
         var errors = new List<string>();
@@ -507,8 +511,9 @@ public sealed class IndexModel(InventoryService inventory, AppDbContext db, Audi
             {
                 // In blocco solo una password collegata in Hudu a tutti gli asset scelti.
                 var companyPasswords = await LinkedToAllAsync(assets, ct);
-                passwordId = ParsePassword(passwordMode, companyPasswords.Select(p => p.Id).ToList(), errors);
-                changes.Add("credenziale #" + passwordId);
+                var personalIds = (await inventory.GetPersonalOptionsAsync(assets[0].CompanyId, Email, ct)).Select(o => PersonalCredentialRef.ToPasswordId(o.Id));
+                passwordId = ParsePassword(passwordMode, companyPasswords.Select(p => p.Id).Concat(personalIds).ToList(), errors);
+                changes.Add(CredentialRef(passwordId));
             }
         }
 
@@ -609,7 +614,8 @@ public sealed class IndexModel(InventoryService inventory, AppDbContext db, Audi
 
         var companies = assets.Select(a => a.Asset.CompanyId).Distinct().ToList();
         var passwords = companies.Count == 1 ? await LinkedToAllAsync(assets.Select(a => a.Asset).ToList(), ct) : null;
-        return new BulkEditorViewModel(assets, passwords, form, errors);
+        var personal = companies.Count == 1 ? await inventory.GetPersonalOptionsAsync(companies[0], Email, ct) : null;
+        return new BulkEditorViewModel(assets, passwords, form, errors, personal);
     }
 
     /// <summary>Password collegate in Hudu a ognuno degli asset (stesso cliente).</summary>
@@ -736,7 +742,7 @@ public sealed class IndexModel(InventoryService inventory, AppDbContext db, Audi
             .Concat((await inventory.GetCompanyPasswordsAsync(resolved.Asset.CompanyId, ct)).Where(p => chosen.Contains(p.Id) && linked.All(l => l.Id != p.Id)))
             .ToList();
         return new EditorViewModel(resolved, passwords, extras, guessed, errors, settings.RdpDefaults, settings.WebDefaults,
-            consoleRow, ConnectionResolver.HuduConsole(resolved.Asset));
+            consoleRow, ConnectionResolver.HuduConsole(resolved.Asset), await inventory.GetPersonalOptionsAsync(resolved.Asset.CompanyId, Email, ct));
     }
 
     /// <summary>
@@ -856,7 +862,7 @@ public sealed class IndexModel(InventoryService inventory, AppDbContext db, Audi
     /// <summary>Connessione per il registro: nome, protocollo, indirizzo e credenziale.</summary>
     private static string Describe(ParsedExtra extra) =>
         $"{extra.Label} ({extra.Protocol?.ToString() ?? "come in Hudu"} {extra.Url ?? (extra.Host ?? "IP della principale") + (extra.Port is { } p ? ":" + p : "")}"
-        + (extra.PasswordId is { } id ? $", credenziale #{id}" : "")
+        + (extra.PasswordId is not null ? ", " + CredentialRef(extra.PasswordId) : "")
         + (extra.NoGateway ? ", senza gateway" : extra.Gateway is { } g ? $", gateway {g}" : "") + ")";
 
     /// <summary>Service name o SID: obbligatorio per Oracle, ignorato per gli altri protocolli.</summary>
@@ -991,6 +997,10 @@ public sealed class IndexModel(InventoryService inventory, AppDbContext db, Audi
         return id;
     }
 
+    /// <summary>Credenziale per il registro: le personali hanno ID negativi.</summary>
+    private static string CredentialRef(int? passwordId) =>
+        PersonalCredentialRef.FromPasswordId(passwordId) is { } personal ? $"credenziale personale #{personal}" : $"credenziale #{passwordId}";
+
     private static string Summarize(ConnectionProtocol? protocol, string? host, int? port, int? passwordId, string? gateway, bool hidden, int extras)
     {
         var parts = new List<string>();
@@ -1011,7 +1021,7 @@ public sealed class IndexModel(InventoryService inventory, AppDbContext db, Audi
 
         if (passwordId is not null)
         {
-            parts.Add("credenziale #" + passwordId);
+            parts.Add(CredentialRef(passwordId));
         }
 
         if (gateway is not null)

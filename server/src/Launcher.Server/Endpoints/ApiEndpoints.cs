@@ -39,6 +39,17 @@ public sealed record RedeemTarget(string Host, int Port);
 
 public sealed record RedeemCredential(string? Username, string? Password);
 
+/// <summary>Credenziale personale della connessione: il Launcher la prende dalla sua cassaforte.</summary>
+public sealed record RedeemPersonal(int Id, string Name);
+
+/// <summary>Chiave della cassaforte del Launcher (AES-256, Base64) e identificativo del file.</summary>
+public sealed record PersonalKeyResponse(string VaultId, string Key);
+
+public sealed record PersonalSyncRequest(IReadOnlyList<PersonalSyncItem>? Items);
+
+/// <summary>Credenziale da salvare o cambiare nel Launcher (biglietto creato dal portale).</summary>
+public sealed record PersonalRedeemResponse(int Id, string Name, IReadOnlyList<string> Companies, string? Username, bool HasOtp, bool Saved);
+
 /// <summary>
 /// Database Oracle: nome (service name o SID) per la voce del tnsnames.ora, più utente e nome della
 /// credenziale di Hudu da mostrare al tecnico. La password non si invia: il tecnico la scrive nel suo strumento.
@@ -60,7 +71,8 @@ public sealed record RedeemResponse(
     string? HuduUrl,
     WebOptions? Web = null,
     WebLoginInfo? WebLogin = null,
-    RedeemDatabase? Database = null);
+    RedeemDatabase? Database = null,
+    RedeemPersonal? PersonalCredential = null);
 
 /// <summary>Richiesta del Launcher per compilare l'accesso di una pagina web con la credenziale scelta.</summary>
 public sealed record WebLoginRequest(string? Grant, int CredentialId);
@@ -75,6 +87,15 @@ public static class RateLimitPolicies
     public const string WebLogin = "web-login";
     public const string Claim = "claim";
     public const string Login = "login";
+    public const string Personal = "personal";
+}
+
+/// <summary>Tipo di biglietto: ognuno vale solo sul suo endpoint.</summary>
+public enum TicketKind
+{
+    Connection,
+    Offline,
+    Personal,
 }
 
 public static class ApiEndpoints
@@ -139,6 +160,15 @@ public static class ApiEndpoints
             .AllowAnonymous()
             .RequireRateLimiting(RateLimitPolicies.WebLogin)
             .DisableAntiforgery();
+
+        // Credenziali personali: solo con il token 365 di un utente approvato (niente admin locali).
+        var personal = connector.MapGroup("/personal")
+            .RequireAuthorization(Policies.Connector)
+            .RequireRateLimiting(RateLimitPolicies.Personal)
+            .DisableAntiforgery();
+        personal.MapPost("/key", PersonalKeyAsync);
+        personal.MapPost("/sync", PersonalSyncAsync);
+        personal.MapPost("/redeem", PersonalRedeemAsync);
     }
 
     private static async ValueTask<object?> ValidateAntiforgeryAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
@@ -319,7 +349,7 @@ public static class ApiEndpoints
             return outdated;
         }
 
-        var (ticket, error) = await AuthorizeRedeemAsync(request, http, tickets, settings, principals, audit, offline: false, ct);
+        var (ticket, error) = await AuthorizeRedeemAsync(request, http, tickets, settings, principals, audit, TicketKind.Connection, ct);
         if (ticket is null)
         {
             return error!;
@@ -347,8 +377,23 @@ public static class ApiEndpoints
 
         var canOpenInHudu = (await access.ForEmailAsync(email, ct)).CanOpenInHudu;
         var (response, credentialNote) = await BuildConnectionAsync(asset, connection, ticket.Direct, settings, hudu, inventory, logger, ct,
-            legacyWebTarget: !SplitsWebAddress(LauncherClients.VersionOf(http)), canOpenInHudu: canOpenInHudu);
-        if (response.Web is { Login: not "off" } && connection.HostFromHudu)
+            legacyWebTarget: !SplitsWebAddress(LauncherClients.VersionOf(http)), canOpenInHudu: canOpenInHudu,
+            personalSupported: SupportsPersonal(LauncherClients.VersionOf(http)));
+        if (response.Web is { Login: not "off" } && connection.HostFromHudu && connection.IsPersonal)
+        {
+            // Credenziale personale per la pagina: il Launcher la prende dalla sua cassaforte (ID negativo,
+            // mai chiesto al portale). L'autorizzazione non vale per nessuna password di Hudu.
+            if (SupportsPersonal(LauncherClients.VersionOf(http)))
+            {
+                var grant = new WebLoginGrant(email, ticket.AuthMethod, http.Connection.RemoteIpAddress?.ToString(), asset.Asset.Id, connection.Key, []);
+                response = response with
+                {
+                    WebLogin = new WebLoginInfo(webLogins.Protect(grant),
+                        [new WebLoginCandidate(PersonalCredentialRef.ToPasswordId(connection.PersonalCredentialId!.Value), connection.PasswordName ?? "", connection.Username)]),
+                };
+            }
+        }
+        else if (response.Web is { Login: not "off" } && connection.HostFromHudu)
         {
             // Pagina web: solo nome e utente delle credenziali candidate, più l'autorizzazione per chiedere
             // la password di quella che il tecnico sceglierà. Nessuna password in questa risposta.
@@ -472,6 +517,90 @@ public static class ApiEndpoints
         return Results.Ok(new WebLoginResponse(secret.Username, secret.Password, otp?.Code, otp?.SecondsLeft));
     }
 
+    private static string? PersonalDisabled(SettingsService settings) =>
+        settings.PersonalCredentialsEnabled ? null : "Le credenziali personali sono disattivate dall'amministratore.";
+
+    /// <summary>
+    /// Chiave della cassaforte del Launcher (creata al primo uso). Solo con un token 365 valido di un utente
+    /// approvato: bloccare l'utente nel portale basta a rendere inutilizzabile il file nei suoi Documenti.
+    /// </summary>
+    private static async Task<IResult> PersonalKeyAsync(
+        HttpContext http, PersonalCredentialService personal, SettingsService settings, AuditService audit, AuditThrottle throttle,
+        LauncherClients clients, CancellationToken ct)
+    {
+        if (PersonalDisabled(settings) is { } disabled)
+        {
+            return Results.Problem(disabled, statusCode: StatusCodes.Status403Forbidden);
+        }
+
+        var email = http.User.GetEmail()!.ToLowerInvariant();
+        await clients.RecordAsync(email, http, ct);
+        var (vaultId, key) = await personal.GetVaultKeyAsync(email, ct);
+        // Nel registro al massimo una riga ogni pochi minuti per utente (il Launcher la chiede a ogni uso).
+        if (throttle.ShouldWrite("personal.key:" + email, out var more))
+        {
+            await audit.WriteAsync(new AuditEntry("personal.key", email,
+                Details: "chiave della cassaforte al Launcher" + (more > 0 ? $" (+{more} richieste prima)" : "")), http, ct);
+        }
+
+        return Results.Ok(new PersonalKeyResponse(vaultId, Convert.ToBase64String(key)));
+    }
+
+    /// <summary>Il Launcher dichiara le credenziali che ha (mai le password) e riceve quelle da cancellare.</summary>
+    private static async Task<IResult> PersonalSyncAsync(
+        PersonalSyncRequest request, HttpContext http, PersonalCredentialService personal, SettingsService settings, AuditService audit,
+        LauncherClients clients, CancellationToken ct)
+    {
+        if (PersonalDisabled(settings) is { } disabled)
+        {
+            return Results.Problem(disabled, statusCode: StatusCodes.Status403Forbidden);
+        }
+
+        var items = request.Items ?? [];
+        if (items.Count > PersonalCredentialService.MaxPerUser)
+        {
+            return Results.Problem("Troppe credenziali.", statusCode: StatusCodes.Status400BadRequest);
+        }
+
+        var email = http.User.GetEmail()!.ToLowerInvariant();
+        await clients.RecordAsync(email, http, ct);
+        var result = await personal.SyncAsync(email, items, http.Request.Headers[LauncherClients.MachineHeader].ToString(), ct);
+        await audit.WriteAsync(new AuditEntry("personal.sync", email,
+            Details: $"{items.Count - result.Remove.Count} credenziali personali nel Launcher"
+                     + (result.Remove.Count > 0 ? $", {result.Remove.Count} da cancellare" : "")), http, ct);
+        return Results.Ok(result);
+    }
+
+    /// <summary>Biglietto creato dal portale per salvare o cambiare una credenziale personale nel Launcher.</summary>
+    private static async Task<IResult> PersonalRedeemAsync(
+        RedeemRequest request, HttpContext http, TicketService tickets, PersonalCredentialService personal, SettingsService settings,
+        PortalPrincipalFactory principals, AuditService audit, AccessService access, CancellationToken ct)
+    {
+        if (PersonalDisabled(settings) is { } disabled)
+        {
+            return Results.Problem(disabled, statusCode: StatusCodes.Status403Forbidden);
+        }
+
+        var (ticket, error) = await AuthorizeRedeemAsync(request, http, tickets, settings, principals, audit, TicketKind.Personal, ct);
+        if (ticket is null)
+        {
+            return error!;
+        }
+
+        var id = int.TryParse(ticket.ConnectionKey.AsSpan(PersonalTicketPrefix.Length), out var parsed) ? parsed : 0;
+        var userAccess = await access.ForEmailAsync(ticket.UserEmail, ct);
+        var view = (await personal.ListAsync(ticket.UserEmail, userAccess.CanSee, ct)).FirstOrDefault(v => v.Id == id);
+        if (view is null)
+        {
+            return Results.Problem("La credenziale non esiste più o non è disponibile per te.", statusCode: StatusCodes.Status409Conflict);
+        }
+
+        await audit.WriteAsync(new AuditEntry("personal.save", ticket.UserEmail, Target: view.Name,
+            Details: view.Mine is null ? "salvataggio nel Launcher" : "cambio nel Launcher"), http, ct);
+        return Results.Ok(new PersonalRedeemResponse(view.Id, view.Name, [.. view.Companies.Select(c => c.Name)],
+            view.Mine is { DeleteRequested: false } mine ? mine.Username : null, view.Mine?.HasOtp == true, view.Mine is { DeleteRequested: false }));
+    }
+
     /// <summary>Il Launcher scambia il biglietto offline con le connessioni dirette degli asset scelti.</summary>
     private static async Task<IResult> RedeemOfflineAsync(
         RedeemRequest request, HttpContext http, TicketService tickets, InventoryService inventory, HuduClient hudu,
@@ -483,7 +612,7 @@ public static class ApiEndpoints
             return outdated;
         }
 
-        var (ticket, error) = await AuthorizeRedeemAsync(request, http, tickets, settings, principals, audit, offline: true, ct);
+        var (ticket, error) = await AuthorizeRedeemAsync(request, http, tickets, settings, principals, audit, TicketKind.Offline, ct);
         if (ticket is null)
         {
             return error!;
@@ -510,7 +639,8 @@ public static class ApiEndpoints
             foreach (var connection in asset.Connections.Where(c => c.CanConnectDirect && LauncherSupports(LauncherClients.VersionOf(http), c.Protocol)))
             {
                 var (response, credentialNote) = await BuildConnectionAsync(asset, connection, direct: true, settings, hudu, inventory, logger, ct,
-                    legacyWebTarget: !SplitsWebAddress(LauncherClients.VersionOf(http)), canOpenInHudu: canOpenInHudu);
+                    legacyWebTarget: !SplitsWebAddress(LauncherClients.VersionOf(http)), canOpenInHudu: canOpenInHudu,
+                    personalSupported: SupportsPersonal(LauncherClients.VersionOf(http)));
                 connections.Add(response);
                 notes.Add($"{connection.Label}: {credentialNote}");
             }
@@ -535,7 +665,7 @@ public static class ApiEndpoints
     /// </summary>
     private static async Task<(Ticket? Ticket, IResult? Error)> AuthorizeRedeemAsync(
         RedeemRequest request, HttpContext http, TicketService tickets, SettingsService settings, PortalPrincipalFactory principals,
-        AuditService audit, bool offline, CancellationToken ct)
+        AuditService audit, TicketKind kind, CancellationToken ct)
     {
         // Token 365 del connettore, se presente. Un token presente ma non valido è sempre un errore.
         string? tokenEmail = null;
@@ -571,7 +701,7 @@ public static class ApiEndpoints
         }
 
         var ticket = redeemed.Ticket;
-        if ((ticket.OfflineAssets is not null) != offline)
+        if (KindOf(ticket) != kind)
         {
             await audit.WriteAsync(new AuditEntry("ticket.reject", ticket.UserEmail, Success: false, Details: "Biglietto usato sull'endpoint sbagliato"), http, ct);
             return (null, Results.Problem("Biglietto non valido per questa richiesta.", statusCode: StatusCodes.Status400BadRequest));
@@ -588,10 +718,18 @@ public static class ApiEndpoints
         return (ticket, null);
     }
 
+    public static TicketKind KindOf(Ticket ticket) =>
+        ticket.OfflineAssets is not null ? TicketKind.Offline
+        : ticket.ConnectionKey.StartsWith(PersonalTicketPrefix, StringComparison.Ordinal) ? TicketKind.Personal
+        : TicketKind.Connection;
+
+    /// <summary>Chiave dei biglietti per salvare una credenziale personale nel Launcher: "personal:ID".</summary>
+    public const string PersonalTicketPrefix = "personal:";
+
     /// <summary>Dati di una connessione per il Launcher, con la credenziale letta da Hudu in quel momento.</summary>
     private static async Task<(RedeemResponse Response, string CredentialNote)> BuildConnectionAsync(
         ResolvedAsset asset, ResolvedConnection connection, bool direct, SettingsService settings, HuduClient hudu, InventoryService inventory,
-        ILogger logger, CancellationToken ct, bool legacyWebTarget = false, bool canOpenInHudu = true)
+        ILogger logger, CancellationToken ct, bool legacyWebTarget = false, bool canOpenInHudu = true, bool personalSupported = true)
     {
         var gatewayName = direct ? null : await inventory.GetPeerNameAsync(connection.GatewayPeerId!, ct);
         RedeemCredential? credential = null;
@@ -614,6 +752,22 @@ public static class ApiEndpoints
             {
                 logger.LogWarning(ex, "Credenziale {CredentialId} non letta da Hudu", credentialId);
                 warning = "Credenziale non disponibile (Hudu non risponde): inserirla a mano.";
+            }
+        }
+
+        // Credenziale personale: nessun segreto dal portale, solo quale copia usare dalla cassaforte del Launcher
+        // (stesse regole delle password di Hudu: mai verso indirizzi che non vengono da Hudu).
+        RedeemPersonal? personal = null;
+        if (connection.HostFromHudu && connection.PersonalCredentialId is { } personalId
+            && connection.Protocol is not (ConnectionProtocol.Oracle or ConnectionProtocol.Tcp))
+        {
+            if (personalSupported)
+            {
+                personal = new RedeemPersonal(personalId, connection.PasswordName ?? "");
+            }
+            else
+            {
+                warning = $"La credenziale personale \"{connection.PasswordName}\" richiede il Launcher {PersonalCredentialsVersion} o successivo: aggiornalo, oppure inseriscila a mano.";
             }
         }
 
@@ -640,12 +794,19 @@ public static class ApiEndpoints
             Database: connection.Protocol == ConnectionProtocol.Oracle
                 ? new RedeemDatabase(connection.Settings.DatabaseName ?? "", connection.Settings.DatabaseKind ?? DatabaseKinds.ServiceName,
                     connection.Username, connection.PasswordName)
-                : null);
-        var note = credential is not null ? $"credenziale: {connection.PasswordName}"
+                : null,
+            PersonalCredential: personal is not null && sendsPassword ? personal : null);
+        var note = personal is not null ? $"credenziale personale: {connection.PasswordName}"
+            : credential is not null ? $"credenziale: {connection.PasswordName}"
             : !sendsPassword && connection.PasswordName is not null ? $"credenziale indicata senza password: {connection.PasswordName}"
             : "senza credenziale";
         return (response, note);
     }
+
+    /// <summary>Prima versione del Launcher con la cassaforte delle credenziali personali.</summary>
+    public const string PersonalCredentialsVersion = "1.6.0";
+
+    public static bool SupportsPersonal(string? version) => LauncherVersion.Compare(version, PersonalCredentialsVersion + "-ci.0") >= 0;
 
     /// <summary>Dalla 1.5.7 il tunnel va all'IP e il nome della pagina viaggia solo nell'indirizzo del browser.</summary>
     public const string SplitWebAddressVersion = "1.5.7";

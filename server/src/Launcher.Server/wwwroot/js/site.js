@@ -654,6 +654,60 @@
         });
     });
 
+    // Tabelle filtrabili con una casella di ricerca (es. credenziali personali da salvare).
+    document.addEventListener("input", function (event) {
+        var filter = event.target.closest("[data-filter-rows]");
+        if (!filter) { return; }
+        var table = document.getElementById(filter.getAttribute("data-filter-rows"));
+        if (!table) { return; }
+        var terms = filter.value.toLowerCase().split(/\s+/).filter(Boolean);
+        $$("tbody tr", table).forEach(function (row) {
+            var text = row.textContent.toLowerCase();
+            row.hidden = !terms.every(function (t) { return text.indexOf(t) >= 0; });
+        });
+    });
+
+    // Credenziali personali: biglietto appena creato dal portale, si apre il Launcher per salvarla.
+    var launch = $("[data-launch]");
+    if (launch && launch.getAttribute("data-launch").indexOf("hudulauncher://") === 0) {
+        window.location.href = launch.getAttribute("data-launch");
+    }
+
+    // "Sincronizza ora": apre il Launcher, poi la pagina si ricarica per mostrare l'esito.
+    document.addEventListener("click", function (event) {
+        var link = event.target.closest("a[data-reload-after]");
+        if (!link) { return; }
+        var delay = parseInt(link.getAttribute("data-reload-after"), 10) || 5000;
+        window.setTimeout(function () { window.location.reload(); }, delay);
+    });
+
+    // Nuova credenziale personale: nome che avrà (con un cliente "Cliente - Nome") e quelle già create per i clienti scelti.
+    var personalForm = $("[data-personal-form]");
+    function renderPersonalForm() {
+        if (!personalForm) { return; }
+        var select = $('select[name="companyIds"]', personalForm);
+        var picked = Array.prototype.filter.call(select.options, function (o) { return o.selected; });
+        var name = $("[data-personal-name]", personalForm).value.trim() || "Nome";
+        var many = picked.length > 1;
+        $("[data-personal-label-one]", personalForm).hidden = many;
+        $("[data-personal-label-many]", personalForm).hidden = !many;
+        $("[data-personal-preview]", personalForm).textContent = picked.length === 1 ? picked[0].textContent + " - " + name : name;
+        var ids = picked.map(function (o) { return o.value; });
+        var any = false;
+        $$("[data-personal-existing] li", personalForm).forEach(function (item) {
+            var companies = (item.getAttribute("data-companies") || "").split(",");
+            var match = ids.some(function (id) { return companies.indexOf(id) >= 0; });
+            item.hidden = !match;
+            any = any || match;
+        });
+        $("[data-personal-existing]", personalForm).hidden = !any;
+    }
+    if (personalForm) {
+        personalForm.addEventListener("change", renderPersonalForm);
+        personalForm.addEventListener("input", renderPersonalForm);
+        renderPersonalForm();
+    }
+
     // Scelte che si applicano subito (es. elenco dei consentiti o dei negati di un gruppo).
     document.addEventListener("change", function (event) {
         var form = event.target.closest("form[data-autosubmit]");

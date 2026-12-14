@@ -191,6 +191,7 @@
                     {
                         <option value="@p.Id" selected="@(setting?.PasswordId == p.Id)">@PasswordLabel(p, asset)</option>
                     }
+                    <partial name="_PersonalOptions" model="(Model.Personal, setting?.PasswordId)" />
                 </select>
             </label>
             @if (Info.RustDeskEnabled)
@@ -276,6 +277,7 @@
                         {
                             <option value="@p.Id" selected="@(extra.PasswordId == p.Id)">@PasswordLabel(p, asset)</option>
                         }
+                        <partial name="_PersonalOptions" model="(Model.Personal, extra.PasswordId)" />
                     </select>
                 </label>
                 @if (Info.RustDeskEnabled)
@@ -368,6 +370,7 @@
                         {
                             <option value="@p.Id" selected="@(row?.PasswordId == p.Id)">@PasswordLabel(p, asset)</option>
                         }
+                        <partial name="_PersonalOptions" model="(Model.Personal, row?.PasswordId)" />
                     </select>
                 </label>
                 @if (Info.RustDeskEnabled)
@@ -452,6 +455,7 @@
                         {
                             <option value="@p.Id">@PasswordLabel(p, asset)</option>
                         }
+                        <partial name="_PersonalOptions" model="(Model.Personal, (int?)null)" />
                     </select>
                 </label>
                 @if (Info.RustDeskEnabled)

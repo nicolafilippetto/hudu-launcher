@@ -103,6 +103,7 @@ builder.Services.AddScoped<HuduClient>();
 builder.Services.AddScoped<RustDeskClient>();
 builder.Services.AddScoped<InventoryService>();
 builder.Services.AddScoped<AccessService>();
+builder.Services.AddScoped<PersonalCredentialService>();
 builder.Services.AddScoped<TicketService>();
 builder.Services.AddScoped<Launcher.Server.Pages.LayoutInfo>();
 builder.Services.AddScoped<Launcher.Server.Pages.Account.LocalSignIn>();
@@ -207,6 +208,7 @@ builder.Services.AddRateLimiter(o =>
     o.AddPolicy(RateLimitPolicies.Redeem, http => Window(http, 120, TimeSpan.FromMinutes(5)));
     o.AddPolicy(RateLimitPolicies.WebLogin, http => Window(http, 30, TimeSpan.FromMinutes(5)));
     o.AddPolicy(RateLimitPolicies.Claim, http => Window(http, 30, TimeSpan.FromMinutes(5)));
+    o.AddPolicy(RateLimitPolicies.Personal, http => Window(http, 60, TimeSpan.FromMinutes(5)));
     // Solo i tentativi (POST) contano: aprire le pagine di login non consuma il limite.
     o.AddPolicy(RateLimitPolicies.Login, http => HttpMethods.IsPost(http.Request.Method)
         ? RateLimitPartition.GetFixedWindowLimiter(

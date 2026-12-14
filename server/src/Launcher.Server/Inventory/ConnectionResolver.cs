@@ -17,8 +17,19 @@ public sealed record ResolvedConnection(
     string? Url = null,
     SavedOptions? Options = null,
     bool DirectOnly = false,
-    bool HostFromHudu = true)
+    bool HostFromHudu = true,
+    int? PersonalCredentialId = null,
+    bool PersonalSaved = false)
 {
+    /// <summary>
+    /// Credenziale personale (segreti nel Launcher di ogni tecnico) invece di una password di Hudu:
+    /// <see cref="PasswordName"/> è il suo nome e <see cref="Username"/> l'utente salvato da questo tecnico.
+    /// </summary>
+    public bool IsPersonal => PersonalCredentialId is not null;
+
+    /// <summary>Credenziale personale che questo tecnico non ha ancora salvato nel suo Launcher.</summary>
+    public bool PersonalMissing => IsPersonal && !PersonalSaved;
+
     public bool IsWeb => Protocol is ConnectionProtocol.Http or ConnectionProtocol.Https;
 
     /// <summary>Opzioni della connessione: RDP e pagine web (JSON salvati), database Oracle.</summary>
@@ -75,6 +86,9 @@ public sealed class ResolutionContext
     public required IReadOnlySet<int> Favorites { get; init; }
     /// <summary>false = RustDesk spento: niente gateway, solo connessioni dirette.</summary>
     public bool RustDeskEnabled { get; init; } = true;
+    /// <summary>Credenziali personali utilizzabili sui clienti risolti, con la copia dell'utente (vuoto se spente).</summary>
+    public IReadOnlyDictionary<int, PersonalOption> Personal { get; init; } = new Dictionary<int, PersonalOption>();
+    public bool PersonalEnabled { get; init; }
 }
 
 /// <summary>
@@ -492,7 +506,12 @@ public static class ConnectionResolver
         }
 
         CachedPassword? password = null;
-        if (passwordId is { } id)
+        PersonalOption? personal = null;
+        if (PersonalCredentialRef.FromPasswordId(passwordId) is { } personalId)
+        {
+            ctx.Personal.TryGetValue(personalId, out personal);
+        }
+        else if (passwordId is { } id)
         {
             ctx.Passwords.TryGetValue(id, out password);
         }
@@ -501,20 +520,21 @@ public static class ConnectionResolver
         {
             issues.Add(passwordIssue);
         }
-        else if (password is null && !credentialOptional && protocol is ConnectionProtocol.Rdp or ConnectionProtocol.Ssh or ConnectionProtocol.Telnet or ConnectionProtocol.Winbox && key == PrimaryKey)
+        else if (password is null && personal is null && !credentialOptional && protocol is ConnectionProtocol.Rdp or ConnectionProtocol.Ssh or ConnectionProtocol.Telnet or ConnectionProtocol.Winbox && key == PrimaryKey)
         {
             issues.Add("Nessuna credenziale associata");
         }
 
-        if (!hostFromHudu && password is not null)
+        if (!hostFromHudu && (password is not null || personal is not null))
         {
-            // Indirizzo scritto a mano e non presente in Hudu: la password dell'asset non deve poter
-            // finire su un host qualsiasi. Si collega lo stesso, la credenziale si inserisce a mano.
+            // Indirizzo scritto a mano e non presente in Hudu: la password dell'asset (o quella personale dei
+            // tecnici) non deve poter finire su un host qualsiasi. Si collega lo stesso, la credenziale si inserisce a mano.
             issues.Add("Indirizzo non presente in Hudu: la credenziale non viene inviata (caricalo nell'IPAM dell'asset)");
         }
 
-        return new ResolvedConnection(key, label, protocol, host, port, gateway, gatewaySource, password?.Id, password?.Name, password?.Username, issues, url,
-            options, directOnly || !ctx.RustDeskEnabled, hostFromHudu);
+        return new ResolvedConnection(key, label, protocol, host, port, gateway, gatewaySource, password?.Id, password?.Name ?? personal?.Name,
+            password?.Username ?? personal?.Username, issues, url, options, directOnly || !ctx.RustDeskEnabled, hostFromHudu,
+            personal?.Id, personal?.Saved == true);
     }
 
     /// <summary>
@@ -569,6 +589,19 @@ public static class ConnectionResolver
     /// </summary>
     private static (int? Id, string? Issue) ResolvePassword(int? chosen, CachedAsset asset, ResolutionContext ctx)
     {
+        if (PersonalCredentialRef.FromPasswordId(chosen) is { } personalId)
+        {
+            // Credenziale personale: va scelta esplicitamente e deve essere prevista per il cliente dell'asset.
+            if (!ctx.PersonalEnabled)
+            {
+                return (null, "Scelta una credenziale personale, ma le credenziali personali sono disattivate");
+            }
+
+            return ctx.Personal.TryGetValue(personalId, out var option) && option.CompanyIds.Contains(asset.CompanyId)
+                ? (chosen, null)
+                : (null, "Credenziale personale scelta non più disponibile per questo cliente");
+        }
+
         var linked = LinkedPasswords(asset, ctx.PasswordsByAsset);
         if (chosen is { } id)
         {

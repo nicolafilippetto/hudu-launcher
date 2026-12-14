@@ -32,6 +32,11 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : Ident
     public DbSet<Favorite> Favorites => Set<Favorite>();
     public DbSet<LauncherClient> LauncherClients => Set<LauncherClient>();
 
+    public DbSet<PersonalCredential> PersonalCredentials => Set<PersonalCredential>();
+    public DbSet<PersonalCredentialCompany> PersonalCredentialCompanies => Set<PersonalCredentialCompany>();
+    public DbSet<PersonalCredentialEntry> PersonalCredentialEntries => Set<PersonalCredentialEntry>();
+    public DbSet<PersonalVault> PersonalVaults => Set<PersonalVault>();
+
     public DbSet<Ticket> Tickets => Set<Ticket>();
     public DbSet<AuditEvent> AuditEvents => Set<AuditEvent>();
 
@@ -105,6 +110,26 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : Ident
         });
         builder.Entity<Favorite>().HasKey(x => new { x.UserEmail, x.AssetId });
         builder.Entity<LauncherClient>().HasKey(x => x.Email);
+
+        builder.Entity<PersonalCredential>().Property(x => x.Label).HasMaxLength(100);
+        builder.Entity<PersonalCredentialCompany>(e =>
+        {
+            e.HasKey(x => new { x.CredentialId, x.CompanyId });
+            e.HasIndex(x => x.CompanyId);
+        });
+        builder.Entity<PersonalCredentialEntry>(e =>
+        {
+            e.HasKey(x => new { x.CredentialId, x.UserEmail });
+            e.HasIndex(x => x.UserEmail);
+            e.Property(x => x.UserEmail).HasMaxLength(320);
+            e.Property(x => x.Username).HasMaxLength(256);
+        });
+        builder.Entity<PersonalVault>(e =>
+        {
+            e.HasKey(x => x.UserEmail);
+            e.Property(x => x.UserEmail).HasMaxLength(320);
+            e.Property(x => x.LastSyncMachine).HasMaxLength(64);
+        });
 
         builder.Entity<Ticket>().HasIndex(x => x.ExpiresAt);
         builder.Entity<AuditEvent>(e =>

@@ -250,6 +250,18 @@ leggono più (vanno reinseriti dalla sezione admin).
      tasti di Windows al computer remoto, desktop adattato alla scheda. Ogni asset (matita →
      *Opzioni Desktop remoto*) può cambiarli, ad esempio sessione /admin o WebAuthn.
    - *Terminale SSH e Telnet*: regole di colore `colore espressione`, una per riga.
+   - *Credenziali personali* (spente di default): accenderle se alcuni apparati vanno usati con
+     l'utente di ciascun tecnico invece che con una password di Hudu. Serve il **Launcher 1.6.0** o
+     successivo: con un Launcher più vecchio la connessione parte senza credenziale e il portale
+     lo avvisa. Si possono modificare i **nomi suggeriti** (uno per riga, es. *Domain Admin*,
+     *Firewall*). I tecnici creano e salvano le loro credenziali dalla pagina **Credenziali** del
+     portale: con un solo cliente il nome diventa "CLIENTE - Nome", con più clienti si sceglie un
+     nome comune che i colleghi ritrovano già proposto. Password e codice OTP si scrivono nel
+     Launcher e finiscono nel file `Documenti\Hudu Launcher\credenziali-personali.hlvault`, che
+     contiene anche il backup delle impostazioni del Launcher (ripristinate su un PC nuovo alla
+     prima sincronizzazione). **Amministrazione → Credenziali personali** mostra chi le ha salvate
+     e dove sono usate, e permette di rinominarle, cambiare i clienti o eliminarle per tutti.
+     Una credenziale che nessuno ha più salvato si toglie da sola dopo un giorno, anche dagli asset.
 4. **Stato e sincronizzazione → Sincronizza ora**
 5. **Layout Hudu**: abilitare i layout collegabili (es. Virtual Machines, Physical Server,
    Firewalls, Switches) e verificare i campi proposti. Per avere il gateway RustDesk letto da Hudu,

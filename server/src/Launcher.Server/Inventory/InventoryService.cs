@@ -14,7 +14,7 @@ public sealed record CompanyView(CachedCompany Company, string? GatewayPeerId, s
 /// Ogni lettura per un utente passa dal suo accesso (<see cref="AccessService"/>): i clienti che il suo
 /// gruppo non vede non esistono, né nel portale né per il Launcher.
 /// </remarks>
-public sealed class InventoryService(AppDbContext db, Settings.SettingsService settings, AccessService access)
+public sealed class InventoryService(AppDbContext db, Settings.SettingsService settings, AccessService access, PersonalCredentialService personal)
 {
     public const int SearchLimit = 60;
 
@@ -128,6 +128,10 @@ public sealed class InventoryService(AppDbContext db, Settings.SettingsService s
     public async Task<IReadOnlyList<CachedPassword>> GetLinkedPasswordsAsync(CachedAsset asset, CancellationToken ct) =>
         ConnectionResolver.LinkedPasswords(asset, ConnectionResolver.IndexPasswordsByAsset(await GetCompanyPasswordsAsync(asset.CompanyId, ct)));
 
+    /// <summary>Credenziali personali sceglibili per gli asset del cliente (vuoto se la funzione è spenta).</summary>
+    public Task<IReadOnlyList<PersonalOption>> GetPersonalOptionsAsync(int companyId, string userEmail, CancellationToken ct) =>
+        personal.ForCompaniesAsync([companyId], userEmail, ct);
+
     /// <summary>Nome del dispositivo nella rubrica RustDesk (alias, altrimenti hostname), se c'è.</summary>
     public async Task<string?> GetPeerNameAsync(string peerId, CancellationToken ct) =>
         await db.Peers.AsNoTracking().Where(p => p.Id == peerId).Select(p => p.Alias ?? p.Hostname).FirstOrDefaultAsync(ct);
@@ -164,6 +168,7 @@ public sealed class InventoryService(AppDbContext db, Settings.SettingsService s
             .GroupBy(a => a.CompanyId)
             .ToDictionary(g => g.Key, g => g.First().RustDeskId!);
         var favorites = (await db.Favorites.Where(f => f.UserEmail == userEmail && assetIds.Contains(f.AssetId)).Select(f => f.AssetId).ToListAsync(ct)).ToHashSet();
+        var personalOptions = await personal.ForCompaniesAsync(companyIds, userEmail, ct);
 
         return new ResolutionContext
         {
@@ -179,6 +184,8 @@ public sealed class InventoryService(AppDbContext db, Settings.SettingsService s
             HuduCompanyGateways = huduGateways,
             Favorites = favorites,
             RustDeskEnabled = settings.RustDesk.Enabled,
+            Personal = personalOptions.ToDictionary(o => o.Id),
+            PersonalEnabled = personal.Enabled,
         };
     }
 }

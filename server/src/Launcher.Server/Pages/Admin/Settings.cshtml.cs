@@ -35,6 +35,27 @@ public sealed class SettingsModel(SettingsService settings, AuditService audit, 
     {
     }
 
+    public bool PersonalCredentialsEnabled => settings.PersonalCredentialsEnabled;
+
+    public string PersonalCredentialNames => string.Join("\n", settings.PersonalCredentialNames);
+
+    /// <summary>Credenziali personali: interruttore globale e nomi proposti ai tecnici.</summary>
+    public async Task<IActionResult> OnPostPersonalAsync(bool personalEnabled, string? personalNames)
+    {
+        var names = (personalNames ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Where(n => n.Length is > 0 and <= 100 && !n.Any(char.IsControl))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Take(50)
+            .ToList();
+        await SaveAsync(new Dictionary<string, string?>
+        {
+            [SettingKeys.PersonalCredentials] = personalEnabled.ToString(),
+            // Elenco vuoto: si torna ai nomi predefiniti.
+            [SettingKeys.PersonalCredentialNames] = names.Count == 0 ? null : string.Join("\n", names),
+        }, "Credenziali personali", personalEnabled == settings.PersonalCredentialsEnabled ? null : personalEnabled ? "attivate" : "disattivate");
+        return RedirectToPage(null, null, "personal");
+    }
+
     public async Task<IActionResult> OnPostPortalAsync(string? name, bool allowLocalAdminConnections, string? localLoginNetworks,
         int sessionHours, int ticketSeconds, string? timeZone, int auditRetentionDays, int offlineMaxAssets, int offlineMinutes)
     {

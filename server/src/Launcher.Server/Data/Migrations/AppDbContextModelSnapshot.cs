@@ -14,7 +14,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261214230956_Groups";
+    public override string LastMigrationId => "20261214232806_PersonalCredentials";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -504,6 +504,110 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.HasKey("LayoutId");
 
                 b.ToTable("LayoutConfigs");
+            });
+
+        modelBuilder.Entity("Launcher.Server.Data.PersonalCredential", b =>
+            {
+                b.Property<int>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("CreatedAt")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("CreatedBy")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Label")
+                    .IsRequired()
+                    .HasMaxLength(100)
+                    .HasColumnType("TEXT");
+
+                b.Property<long>("UpdatedAt")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("UpdatedBy")
+                    .HasColumnType("TEXT");
+
+                b.HasKey("Id");
+
+                b.ToTable("PersonalCredentials");
+            });
+
+        modelBuilder.Entity("Launcher.Server.Data.PersonalCredentialCompany", b =>
+            {
+                b.Property<int>("CredentialId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<int>("CompanyId")
+                    .HasColumnType("INTEGER");
+
+                b.HasKey("CredentialId", "CompanyId");
+
+                b.HasIndex("CompanyId");
+
+                b.ToTable("PersonalCredentialCompanies");
+            });
+
+        modelBuilder.Entity("Launcher.Server.Data.PersonalCredentialEntry", b =>
+            {
+                b.Property<int>("CredentialId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("UserEmail")
+                    .HasMaxLength(320)
+                    .HasColumnType("TEXT");
+
+                b.Property<bool>("DeleteRequested")
+                    .HasColumnType("INTEGER");
+
+                b.Property<bool>("HasOtp")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("ReportedAt")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("SavedAt")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("Username")
+                    .HasMaxLength(256)
+                    .HasColumnType("TEXT");
+
+                b.HasKey("CredentialId", "UserEmail");
+
+                b.HasIndex("UserEmail");
+
+                b.ToTable("PersonalCredentialEntries");
+            });
+
+        modelBuilder.Entity("Launcher.Server.Data.PersonalVault", b =>
+            {
+                b.Property<string>("UserEmail")
+                    .HasMaxLength(320)
+                    .HasColumnType("TEXT");
+
+                b.Property<long>("CreatedAt")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long?>("LastSyncAt")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("LastSyncMachine")
+                    .HasMaxLength(64)
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("ProtectedKey")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("VaultId")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.HasKey("UserEmail");
+
+                b.ToTable("PersonalVaults");
             });
 
         modelBuilder.Entity("Launcher.Server.Data.PortalUser", b =>

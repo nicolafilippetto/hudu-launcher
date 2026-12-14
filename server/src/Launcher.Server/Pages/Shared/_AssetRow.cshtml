@@ -5,6 +5,8 @@
     var showCompany = ViewData["ShowCompany"] is true;
     var primary = Model.Primary;
     var others = Model.Connections.Where(c => c.Key != ConnectionResolver.PrimaryKey).ToList();
+    // Credenziali personali scelte sulle connessioni ma non ancora salvate da questo tecnico: un invito, non un errore.
+    var missingPersonal = Model.Connections.Where(c => c.PersonalMissing).GroupBy(c => c.PersonalCredentialId).Select(g => g.First()).ToList();
     var issues = Model.Connections.SelectMany(c => c.Issues.Select(i => c.Key == ConnectionResolver.PrimaryKey ? i : $"{c.Label}: {i}")).Distinct().ToList();
 }
 <article class="asset @(Model.Hidden ? "is-hidden" : "") @(issues.Count > 0 ? "has-issues" : "")" data-asset-id="@Model.Asset.Id">
@@ -69,6 +71,13 @@
                 <svg><use href="#i-alert" /></svg>
                 <span>@string.Join(" · ", issues)</span>
             </div>
+        }
+        @foreach (var c in missingPersonal)
+        {
+            <a class="personal-hint" href="/credenziali#pc-@c.PersonalCredentialId" title="La password resta solo nel tuo Launcher, cifrata">
+                <svg><use href="#i-key" /></svg>
+                <span>Salva la tua credenziale personale <strong>@c.PasswordName</strong> per l'accesso automatico</span>
+            </a>
         }
     </div>
 

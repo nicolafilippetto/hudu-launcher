@@ -332,6 +332,87 @@ public sealed class ExtraConnection
     public string? UpdatedBy { get; set; }
 }
 
+// ---------------------------------------------------------------------------
+// Credenziali personali: nel portale solo nomi e metadati, i segreti restano nel Launcher
+// ---------------------------------------------------------------------------
+
+/// <summary>
+/// Credenziale personale di uno o più clienti (es. "Domain Admin"): ogni tecnico ne salva la propria
+/// copia (utente, password, OTP) nella cassaforte cifrata del suo Launcher. Il portale conosce solo il
+/// nome, i clienti e, per ogni tecnico, l'utente e la data di salvataggio.
+/// Sulle connessioni si sceglie come <see cref="AssetSetting.PasswordId"/> negativo: vedi
+/// <see cref="PersonalCredentialRef"/>.
+/// </summary>
+public sealed class PersonalCredential
+{
+    public int Id { get; set; }
+    /// <summary>Nome breve ("Domain Admin"); con un solo cliente si mostra come "Cliente - Domain Admin".</summary>
+    public required string Label { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+    public string? CreatedBy { get; set; }
+    public DateTimeOffset UpdatedAt { get; set; }
+    public string? UpdatedBy { get; set; }
+}
+
+/// <summary>Cliente su cui si può usare una credenziale personale.</summary>
+public sealed class PersonalCredentialCompany
+{
+    public int CredentialId { get; set; }
+    public int CompanyId { get; set; }
+}
+
+/// <summary>Copia di un tecnico, come la dichiara il suo Launcher: mai la password.</summary>
+public sealed class PersonalCredentialEntry
+{
+    public int CredentialId { get; set; }
+    /// <summary>Email del tecnico, in minuscolo.</summary>
+    public required string UserEmail { get; set; }
+    public string? Username { get; set; }
+    public bool HasOtp { get; set; }
+    /// <summary>Quando il tecnico l'ha salvata o cambiata nel Launcher.</summary>
+    public DateTimeOffset SavedAt { get; set; }
+    /// <summary>Ultima sincronizzazione che l'ha confermata.</summary>
+    public DateTimeOffset ReportedAt { get; set; }
+    /// <summary>Eliminata dal portale: il Launcher la cancella alla prossima sincronizzazione.</summary>
+    public bool DeleteRequested { get; set; }
+}
+
+/// <summary>
+/// Cassaforte del Launcher di un tecnico: la chiave AES (protetta con la chiave master del portale) e lo
+/// stato dell'ultima sincronizzazione. Il file cifrato sta nei Documenti del tecnico; senza questa
+/// chiave, che il portale dà solo al Launcher con un token 365 valido, non si apre.
+/// </summary>
+public sealed class PersonalVault
+{
+    /// <summary>Email del tecnico, in minuscolo.</summary>
+    public required string UserEmail { get; set; }
+    /// <summary>Identificativo casuale, legato al file (dati autenticati della cifratura).</summary>
+    public required string VaultId { get; set; }
+    /// <summary>Chiave a 256 bit, protetta con Data Protection.</summary>
+    public required string ProtectedKey { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+    public DateTimeOffset? LastSyncAt { get; set; }
+    public string? LastSyncMachine { get; set; }
+}
+
+/// <summary>Riferimento a una credenziale personale salvato nel campo PasswordId (valori negativi).</summary>
+public static class PersonalCredentialRef
+{
+    /// <summary>Le password di Hudu hanno ID positivi: le personali si salvano come -ID.</summary>
+    public static int ToPasswordId(int credentialId) => -credentialId;
+
+    public static int? FromPasswordId(int? passwordId) => passwordId is < 0 ? -passwordId.Value : null;
+
+    /// <summary>Valore delle opzioni nei menu delle credenziali ("p12").</summary>
+    public static string OptionValue(int credentialId) => "p" + credentialId.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+    public static int? ParseOption(string? value) =>
+        value is { Length: > 1 } && value[0] == 'p'
+        && int.TryParse(value.AsSpan(1), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var id) && id > 0
+            ? id
+            : null;
+}
+
 /// <summary>Launcher usato da un utente: versione dichiarata, PC e ultimo uso.</summary>
 public sealed class LauncherClient
 {

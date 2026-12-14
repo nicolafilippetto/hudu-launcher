@@ -61,6 +61,12 @@
                     }
                 </a>
             }
+            @if (Info.PersonalCredentials)
+            {
+                <a class="btn btn-ghost" href="/credenziali" title="Credenziali personali: le tue utenze dei clienti, salvate solo nel tuo Launcher">
+                    <svg><use href="#i-key" /></svg><span class="hide-sm">Credenziali</span>
+                </a>
+            }
             <a class="btn btn-ghost" href="/Launcher" title="Hudu Launcher per Windows: download e versione installata">
                 <svg><use href="#i-download" /></svg><span class="hide-sm">Launcher</span>
             </a>
