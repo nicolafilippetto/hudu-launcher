@@ -67,19 +67,19 @@ public sealed partial class IntegrationTests
         int id = 0;
         try
         {
-            // Nuova credenziale per un cliente: nome "Cliente - Nome" e il Launcher si apre per salvarla.
-            var created = await PostFormAsync(client, "/credenziali?handler=Create", new() { ["label"] = "Domain Admin", ["companyIds"] = "1" });
+            // Nuova credenziale per un cliente: il nome è quello scritto (la pagina propone "Cliente - Tipo") e il Launcher si apre per salvarla.
+            var created = await PostFormAsync(client, "/credenziali?handler=Create", new() { ["label"] = "Cliente Uno - Domain Admin", ["companyIds"] = "1" });
             Assert.Equal(HttpStatusCode.Redirect, created.StatusCode);
             var page = await client.GetStringAsync(new Uri("/credenziali", UriKind.Relative), ct);
             Assert.Contains("Cliente Uno - Domain Admin", page, StringComparison.Ordinal);
             var ticket = LaunchTicket(page);
             using (var scope = factory.Services.CreateScope())
             {
-                id = await scope.ServiceProvider.GetRequiredService<AppDbContext>().PersonalCredentials.Where(c => c.Label == "Domain Admin").Select(c => c.Id).SingleAsync(ct);
+                id = await scope.ServiceProvider.GetRequiredService<AppDbContext>().PersonalCredentials.Where(c => c.Label == "Cliente Uno - Domain Admin").Select(c => c.Id).SingleAsync(ct);
             }
 
             // Stesso nome sugli stessi clienti: si propone quella esistente invece di duplicarla.
-            await PostFormAsync(client, "/credenziali?handler=Create", new() { ["label"] = "domain admin", ["companyIds"] = "1" });
+            await PostFormAsync(client, "/credenziali?handler=Create", new() { ["label"] = "cliente uno - domain admin", ["companyIds"] = "1" });
             Assert.Contains("Esiste già", await client.GetStringAsync(new Uri("/credenziali", UriKind.Relative), ct), StringComparison.Ordinal);
 
             // Il biglietto vale solo per il salvataggio, solo con il token 365 dello stesso utente.
@@ -113,6 +113,13 @@ public sealed partial class IntegrationTests
             page = await client.GetStringAsync(new Uri("/credenziali", UriKind.Relative), ct);
             Assert.Contains("DOM\\mario", WebUtility.HtmlDecode(page), StringComparison.Ordinal);
             Assert.Contains("PC-TECNICO-01", page, StringComparison.Ordinal);
+
+            // Il tecnico può correggere il nome: vale per tutti e i Launcher lo ricevono alla sincronizzazione.
+            await PostFormAsync(client, $"/credenziali?handler=Rename&id={id}", new() { ["label"] = "Cliente Uno - Amministratore di dominio" });
+            Assert.Contains("Cliente Uno - Amministratore di dominio", await client.GetStringAsync(new Uri("/credenziali", UriKind.Relative), ct), StringComparison.Ordinal);
+            var renamed = await (await ConnectorPostAsync("/api/connector/personal/sync",
+                new { items = new object[] { new { id, username = "DOM\\mario", hasOtp = true } } }, token)).Content.ReadFromJsonAsync<JsonElement>(ct);
+            Assert.Equal("Cliente Uno - Amministratore di dominio", renamed.GetProperty("names")[0].GetProperty("name").GetString());
 
             // Scelta sull'asset: nell'editor tra le personali, al Launcher arriva quale usare e nessuna password.
             var editor = await client.GetStringAsync(new Uri("/?handler=Editor&assetId=10", UriKind.Relative), ct);
@@ -186,13 +193,12 @@ public sealed partial class IntegrationTests
 
             var admin = await SignedInClientAsync("capo@example.com");
             var page = await admin.GetStringAsync(new Uri("/Admin/PersonalCredentials", UriKind.Relative), ct);
-            // Più clienti: vale il nome comune, senza prefisso del cliente.
             Assert.Contains("<strong>Firewall</strong>", page, StringComparison.Ordinal);
 
             await PostFormAsync(admin, $"/Admin/PersonalCredentials?handler=Rename&id={id}", new() { ["label"] = "Firewall perimetrale" });
             await PostFormAsync(admin, $"/Admin/PersonalCredentials?handler=Companies&id={id}", new() { ["companyIds"] = "1" });
             page = await admin.GetStringAsync(new Uri("/Admin/PersonalCredentials", UriKind.Relative), ct);
-            Assert.Contains("Cliente Uno - Firewall perimetrale", page, StringComparison.Ordinal);
+            Assert.Contains("<strong>Firewall perimetrale</strong>", page, StringComparison.Ordinal);
             using (var scope = factory.Services.CreateScope())
             {
                 // Tolto il cliente 2: la connessione di quel cliente torna senza credenziale.
@@ -254,13 +260,31 @@ public sealed partial class IntegrationTests
             var body = await response.Content.ReadAsStringAsync(ct);
             Assert.DoesNotContain("Segreta", body, StringComparison.Ordinal);
             Assert.DoesNotContain("Cliente Due", body, StringComparison.Ordinal);
-            Assert.Contains("Cliente Uno - Visibile", body, StringComparison.Ordinal);
+            Assert.Contains("\"Visibile\"", body, StringComparison.Ordinal);
             using var json = JsonDocument.Parse(body);
             Assert.Equal([hidden], json.RootElement.GetProperty("remove").EnumerateArray().Select(e => e.GetInt32()));
 
             using var scope = factory.Services.CreateScope();
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
             Assert.False(await db.PersonalCredentialEntries.AnyAsync(e => e.UserEmail == email && e.CredentialId == hidden, ct));
+
+            // Rinominare: solo se si vedono tutti i clienti della credenziale.
+            var now = DateTimeOffset.UtcNow;
+            var shared = new PersonalCredential { Label = "Condivisa", CreatedAt = now, UpdatedAt = now };
+            db.PersonalCredentials.Add(shared);
+            await db.SaveChangesAsync(ct);
+            db.PersonalCredentialCompanies.AddRange(
+                new PersonalCredentialCompany { CredentialId = shared.Id, CompanyId = 1 },
+                new PersonalCredentialCompany { CredentialId = shared.Id, CompanyId = 2 });
+            await db.SaveChangesAsync(ct);
+            var technician = await SignedInClientAsync(email);
+            await PostFormAsync(technician, $"/credenziali?handler=Rename&id={shared.Id}", new() { ["label"] = "Altro nome" });
+            await PostFormAsync(technician, $"/credenziali?handler=Rename&id={hidden}", new() { ["label"] = "Altro nome" });
+            await PostFormAsync(technician, $"/credenziali?handler=Rename&id={visible}", new() { ["label"] = "Cliente Uno - Visibile" });
+            var labels = await db.PersonalCredentials.AsNoTracking().ToDictionaryAsync(c => c.Id, c => c.Label, ct);
+            Assert.Equal("Condivisa", labels[shared.Id]);
+            Assert.Equal("Segreta", labels[hidden]);
+            Assert.Equal("Cliente Uno - Visibile", labels[visible]);
 
             // Email cambiata in Microsoft 365: la cassaforte segue l'utente; rimosso dal portale, si dimentica.
             var service = scope.ServiceProvider.GetRequiredService<PersonalCredentialService>();

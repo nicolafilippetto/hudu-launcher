@@ -77,6 +77,16 @@ public sealed partial class ConnectionWorkflow
     {
         var (portal, token) = await SignInAsync(request, window, confirmPortal, _ => { }, ct);
         var info = await portal.RedeemPersonalAsync(request.Ticket, token!, ct);
+        // "Già salvata" vale per questo PC, non per il portale (che la vede salvata anche se è su un altro PC):
+        // senza una password nella cassaforte locale la si deve scrivere, altrimenti la connessione partirebbe senza.
+        var local = await LocalCopyAsync(portal, token!, info.Id, ct);
+        info = info with
+        {
+            Saved = local.HasPassword,
+            Username = local.Username ?? info.Username,
+            HasOtp = local.HasPassword ? local.HasOtp : false,
+        };
+
         // Prima si chiedono i dati, poi si apre la cassaforte: la chiave resta in memoria solo per la scrittura.
         if (PersonalCredentialDialog.Show(owner, info) is not { } input)
         {
@@ -97,6 +107,24 @@ public sealed partial class ConnectionWorkflow
         // Il portale aggiorna subito l'elenco (utente e data, mai la password).
         await SyncPersonalAsync(request with { Action = LaunchAction.Sync, Ticket = "" }, window, confirmPortal, ct);
         return info.Name;
+    }
+
+    /// <summary>Cosa c'è di questa credenziale nella cassaforte di questo PC (mai la password stessa).</summary>
+    private async Task<(bool HasPassword, string? Username, bool HasOtp)> LocalCopyAsync(PortalClient portal, string token, int id, CancellationToken ct)
+    {
+        try
+        {
+            return await WithVaultAsync(portal, token, setAsideUnreadable: false, ct, (content, _) =>
+            {
+                var secret = content.Find(id);
+                return Task.FromResult((!string.IsNullOrEmpty(secret?.Password), secret?.Username, secret?.HasOtp == true));
+            });
+        }
+        catch (VaultException)
+        {
+            // File illeggibile: al salvataggio si mette da parte e si riparte da uno nuovo.
+            return (false, null, false);
+        }
     }
 
     /// <summary>
@@ -127,10 +155,27 @@ public sealed partial class ConnectionWorkflow
             return [.. connections.Select(c => c.PersonalCredential is not null ? Warn(c, ex.Message + " Inserisci la credenziale a mano.") : c)];
         }
 
-        var now = DateTimeOffset.UtcNow;
-        return [.. connections.Select(c => c.PersonalCredential is not { } personal || c.Credential is not null ? c
-            : content.Find(personal.Id) is { } secret ? c with { Credential = new CredentialInfo(secret.Username, secret.Password) }
-            : Warn(c, $"Non hai ancora salvato la tua credenziale personale \"{personal.Name}\": salvala dal portale (Credenziali), poi riapri la connessione. Intanto inseriscila a mano."))];
+        return [.. connections.Select(c => c.PersonalCredential is not { } personal || c.Credential is not null ? c : FromVault(c, personal, content.Find(personal.Id)))];
+    }
+
+    private static ConnectionInfo FromVault(ConnectionInfo info, PersonalCredentialRef personal, PersonalSecret? secret)
+    {
+        // Nel registro solo cosa c'è, mai i valori.
+        Log.Info($"Credenziale personale \"{personal.Name}\" per {info.Name}: "
+                 + (secret is null ? "non salvata su questo PC" : $"utente {(string.IsNullOrEmpty(secret.Username) ? "assente" : "presente")}, password {(string.IsNullOrEmpty(secret.Password) ? "assente" : "presente")}"));
+        if (secret is null)
+        {
+            return Warn(info, $"Non hai ancora salvato la tua credenziale personale \"{personal.Name}\" su questo PC: salvala dal portale (Credenziali), poi riapri la connessione. Intanto inseriscila a mano.");
+        }
+
+        // Senza password Windows la chiederebbe con la sua finestra: meglio dirlo. Il nome utente invece può
+        // mancare (credenziali di sola password, o utente scritto al momento): la password si passa lo stesso.
+        if (string.IsNullOrEmpty(secret.Password))
+        {
+            return Warn(info, $"Nella tua credenziale personale \"{personal.Name}\" manca la password: salvala di nuovo dal portale (Credenziali > Cambia).");
+        }
+
+        return info with { Credential = new CredentialInfo(secret.Username, secret.Password) };
     }
 
     private static ConnectionInfo Warn(ConnectionInfo info, string warning) =>
@@ -139,11 +184,81 @@ public sealed partial class ConnectionWorkflow
     /// <summary>Pagina web con credenziale personale: utente, password e codice OTP calcolato qui, dalla cassaforte.</summary>
     private async Task<CredentialInfo> PersonalWebLoginAsync(PortalClient portal, int personalId, IntPtr window, CancellationToken ct)
     {
-        var token = await PersonalTokenAsync(portal, window, interactive: true, ct)
-            ?? throw new PortalException("Serve l'accesso con Microsoft 365.");
-        var content = await WithVaultAsync(portal, token, setAsideUnreadable: false, ct, (c, _) => Task.FromResult(c));
+        var content = await ReadVaultAsync(portal, window, ct);
         return content.Find(personalId)?.ToCredential(DateTimeOffset.UtcNow)
             ?? throw new PortalException("Non hai ancora salvato questa credenziale personale: salvala dal portale (Credenziali).");
+    }
+
+    /// <summary>Contenuto della cassaforte, con un token 365 fresco (può chiedere l'accesso).</summary>
+    private async Task<VaultContent> ReadVaultAsync(PortalClient portal, IntPtr window, CancellationToken ct)
+    {
+        var token = await PersonalTokenAsync(portal, window, interactive: true, ct)
+            ?? throw new PortalException("Serve l'accesso con Microsoft 365.");
+        return await WithVaultAsync(portal, token, setAsideUnreadable: false, ct, (c, _) => Task.FromResult(c));
+    }
+
+    /// <summary>
+    /// Credenziali rifiutate dal server RDP: cosa può offrire la scheda oltre all'inserimento a mano. Serve
+    /// l'accesso 365 (la chiave della cassaforte), quindi niente per gli admin locali e per la cache offline.
+    /// </summary>
+    private RdpCredentialHelp? RdpHelp(ConnectionInfo info, PortalClient portal, bool localAuth, IntPtr window)
+    {
+        if (info.Protocol != ConnectionProtocol.Rdp || localAuth)
+        {
+            return null;
+        }
+
+        return new RdpCredentialHelp(
+            async ct => [.. (await ReadVaultAsync(portal, window, ct)).Credentials
+                .Where(c => !string.IsNullOrEmpty(c.Password))
+                .OrderBy(c => c.Name, StringComparer.CurrentCultureIgnoreCase)
+                .Select(c => new PersonalChoice(c.Id, c.Name, c.Username))],
+            async (id, ct) => (await ReadVaultAsync(portal, window, ct)).Find(id) is { Password: { Length: > 0 } password } secret
+                ? new CredentialInfo(secret.Username, password)
+                : null,
+            (personal, owner, ct) => UpdatePersonalAsync(portal, personal, owner, window, ct));
+    }
+
+    /// <summary>
+    /// Password rifiutata: il tecnico la riscrive qui (utente e OTP restano se non li cambia), si salva nella
+    /// cassaforte e si riprova subito. Il portale si aggiorna dopo, senza far aspettare la sessione.
+    /// </summary>
+    private async Task<CredentialInfo?> UpdatePersonalAsync(PortalClient portal, PersonalCredentialRef personal, System.Windows.Window owner, IntPtr window,
+        CancellationToken ct)
+    {
+        var token = await PersonalTokenAsync(portal, window, interactive: true, ct)
+            ?? throw new PortalException("Serve l'accesso con Microsoft 365.");
+        var current = await WithVaultAsync(portal, token, setAsideUnreadable: false, ct, (c, _) => Task.FromResult(c.Find(personal.Id)));
+        // Saved = false: la password va scritta (è proprio quella da correggere).
+        var ticket = new PersonalTicketInfo(personal.Id, current?.Name ?? personal.Name, [], current?.Username, current?.HasOtp == true);
+        if (PersonalCredentialDialog.Show(owner, ticket) is not { Password: { } password } input)
+        {
+            return null;
+        }
+
+        await WithVaultAsync(portal, token, setAsideUnreadable: false, ct, (content, save) =>
+        {
+            var existing = content.Find(personal.Id);
+            save(content.With(new PersonalSecret(personal.Id, existing?.Name ?? personal.Name, input.Username, password,
+                input.RemoveOtp ? null : input.OtpSecret ?? existing?.OtpSecret, DateTimeOffset.UtcNow)));
+            return Task.FromResult(true);
+        });
+
+        Log.Info($"Credenziale personale aggiornata dopo un rifiuto RDP: {ticket.Name}");
+        _ = SyncQuietlyAsync(window);
+        return new CredentialInfo(input.Username, password);
+    }
+
+    private async Task SyncQuietlyAsync(IntPtr window)
+    {
+        try
+        {
+            await SyncPersonalAsync(null, window, _ => false, CancellationToken.None);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            Log.Warn("Sincronizzazione delle credenziali personali non riuscita: " + ex.Message);
+        }
     }
 
     private async Task<string?> PersonalTokenAsync(PortalClient portal, IntPtr window, bool interactive, CancellationToken ct)

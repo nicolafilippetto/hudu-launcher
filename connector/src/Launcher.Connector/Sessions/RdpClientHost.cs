@@ -178,6 +178,71 @@ public sealed class RdpClientHost : AxHost
         }
     }
 
+    // Posizioni nella vtable secondo la type library di mstscax.dll: 3 metodi di IUnknown, poi i metodi delle
+    // interfacce IMsTscNonScriptable → IMsRdpClientNonScriptable…5 nell'ordine di dichiarazione.
+    private static readonly Guid NonScriptable3 = new("B3378D90-0728-45C7-8ED7-B6159FB92219");
+    private static readonly Guid NonScriptable5 = new("4F6996D5-D7B1-412C-B0FF-063718566907");
+    private const int PutPromptForCredentials = 3 + 16;
+    private const int PutAllowPromptingForCredentials = 3 + 60;
+
+    /// <summary>
+    /// Consente o no al controllo di aprire la richiesta di credenziali di Windows (anche quella con il PIN
+    /// di Windows Hello). Disattivata quando il Launcher passa già la password: se il server la rifiuta la
+    /// connessione si chiude e la scheda propone cosa fare. False se il controllo non lo consente.
+    /// </summary>
+    public bool SetCredentialPrompting(bool allow)
+    {
+        if (GetOcx() is not { } ocx)
+        {
+            return false;
+        }
+
+        var unknown = Marshal.GetIUnknownForObject(ocx);
+        try
+        {
+            // Entrambe: PromptForCredentials (prima della connessione) e AllowPromptingForCredentials (dopo un rifiuto).
+            var before = PutBool(unknown, NonScriptable3, PutPromptForCredentials, allow);
+            var after = PutBool(unknown, NonScriptable5, PutAllowPromptingForCredentials, allow);
+            return before && after;
+        }
+        finally
+        {
+            Marshal.Release(unknown);
+        }
+    }
+
+    /// <summary>Toglie la password impostata (IMsTscNonScriptable::ResetPassword).</summary>
+    public void ResetPassword()
+    {
+        try
+        {
+            (GetOcx() as IMsRdpClientNonScriptable)?.ResetPassword();
+        }
+        catch (COMException)
+        {
+        }
+    }
+
+    /// <summary>Chiama un metodo put_ VARIANT_BOOL per posizione; false se l'interfaccia manca o il metodo fallisce.</summary>
+    private static unsafe bool PutBool(IntPtr unknown, Guid iid, int slot, bool value)
+    {
+        if (Marshal.QueryInterface(unknown, in iid, out var itf) != 0 || itf == IntPtr.Zero)
+        {
+            return false;
+        }
+
+        try
+        {
+            var vtable = *(IntPtr**)itf;
+            var put = (delegate* unmanaged[Stdcall]<IntPtr, short, int>)vtable[slot];
+            return put(itf, value ? (short)-1 : (short)0) >= 0;
+        }
+        finally
+        {
+            Marshal.Release(itf);
+        }
+    }
+
     protected override void CreateSink()
     {
         try

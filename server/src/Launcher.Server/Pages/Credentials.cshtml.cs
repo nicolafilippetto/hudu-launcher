@@ -34,6 +34,11 @@ public sealed class CredentialsModel(
 
     public IReadOnlyList<string> Suggestions => settings.PersonalCredentialNames;
 
+    private UserAccess? _access;
+
+    /// <summary>Clienti visibili all'utente (per decidere se può rinominare una credenziale).</summary>
+    public bool CanSee(int companyId) => _access?.CanSee(companyId) == true;
+
     public string TimeZone => settings.Portal.TimeZone;
 
     /// <summary>Link del Launcher da aprire appena caricata la pagina (biglietto appena creato).</summary>
@@ -53,6 +58,7 @@ public sealed class CredentialsModel(
 
         await personal.CleanupAsync(ct);
         var userAccess = await access.ForUserAsync(User, ct);
+        _access = userAccess;
         var all = await personal.ListAsync(Email, userAccess.CanSee, ct);
         Mine = all.Where(v => v.Mine is not null).ToList();
         // Prima quelle già scelte sulle connessioni: sono quelle che servono davvero.
@@ -112,6 +118,49 @@ public sealed class CredentialsModel(
         }
 
         return await LaunchSaveAsync(view, created: false, ct);
+    }
+
+    /// <summary>
+    /// Rinomina: chi vede tutti i clienti della credenziale (un nome sbagliato si corregge senza chiedere
+    /// all'amministratore). Il nome cambia per tutti; i Launcher lo aggiornano alla sincronizzazione.
+    /// </summary>
+    public async Task<IActionResult> OnPostRenameAsync(int id, string? label, CancellationToken ct)
+    {
+        if (Disabled() is { } disabled)
+        {
+            return disabled;
+        }
+
+        var errors = new List<string>();
+        var clean = PersonalCredentialService.ValidateLabel(label, errors);
+        var userAccess = await access.ForUserAsync(User, ct);
+        var view = (await personal.ListAsync(Email, userAccess.CanSee, ct)).FirstOrDefault(v => v.Id == id);
+        if (view is null)
+        {
+            FlashError = "Credenziale non trovata.";
+            return RedirectToPage();
+        }
+
+        if (!view.Companies.All(c => userAccess.CanSee(c.Id)))
+        {
+            FlashError = "Questa credenziale vale anche per clienti che non vedi: può rinominarla un amministratore.";
+            return RedirectToPage();
+        }
+
+        if (errors.Count > 0)
+        {
+            FlashError = string.Join(" ", errors);
+            return RedirectToPage();
+        }
+
+        if (clean != view.Name)
+        {
+            await personal.RenameAsync(id, clean!, Email, ct);
+            await audit.WriteAsync(new AuditEntry("personal.rename", Email, Target: clean, Details: $"prima: {view.Name}"), HttpContext, ct);
+            Flash = $"Rinominata in \"{clean}\": i Launcher aggiornano il nome alla prossima sincronizzazione.";
+        }
+
+        return RedirectToPage();
     }
 
     public async Task<IActionResult> OnPostDeleteAsync(int id, CancellationToken ct)
