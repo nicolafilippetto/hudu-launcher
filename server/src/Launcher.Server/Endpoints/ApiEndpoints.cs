@@ -549,7 +549,7 @@ public static class ApiEndpoints
     /// <summary>Il Launcher dichiara le credenziali che ha (mai le password) e riceve quelle da cancellare.</summary>
     private static async Task<IResult> PersonalSyncAsync(
         PersonalSyncRequest request, HttpContext http, PersonalCredentialService personal, SettingsService settings, AuditService audit,
-        LauncherClients clients, CancellationToken ct)
+        LauncherClients clients, AccessService access, CancellationToken ct)
     {
         if (PersonalDisabled(settings) is { } disabled)
         {
@@ -564,7 +564,8 @@ public static class ApiEndpoints
 
         var email = http.User.GetEmail()!.ToLowerInvariant();
         await clients.RecordAsync(email, http, ct);
-        var result = await personal.SyncAsync(email, items, http.Request.Headers[LauncherClients.MachineHeader].ToString(), ct);
+        var userAccess = await access.ForEmailAsync(email, ct);
+        var result = await personal.SyncAsync(email, items, http.Request.Headers[LauncherClients.MachineHeader].ToString(), userAccess.CanSee, ct);
         await audit.WriteAsync(new AuditEntry("personal.sync", email,
             Details: $"{items.Count - result.Remove.Count} credenziali personali nel Launcher"
                      + (result.Remove.Count > 0 ? $", {result.Remove.Count} da cancellare" : "")), http, ct);

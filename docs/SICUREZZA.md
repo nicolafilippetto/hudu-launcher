@@ -54,7 +54,11 @@ server (se la licenza lo consente), rotazione periodica, alert sugli accessi API
   operazione e poi la azzera. Un utente bloccato non apre più il proprio file; le connessioni già
   preparate nella cache offline restano solo in memoria e scadono come le altre. Il portale riceve dal Launcher solo
   l'elenco (identificativo, nome utente, presenza dell'OTP); una credenziale eliminata nel portale
-  viene tolta dal file alla sincronizzazione successiva. Il codice OTP si calcola nel Launcher.
+  viene tolta dal file alla sincronizzazione successiva, come quelle di clienti che il tecnico non
+  vede più (cambio di gruppo); di una credenziale fuori dal gruppo il portale non rivela nemmeno il
+  nome. Un utente rimosso perde la chiave (se rientra riparte da un file nuovo); se cambia email in
+  Microsoft 365 la cassaforte lo segue, perché l'utente si riconosce dall'object ID. Il codice OTP
+  si calcola nel Launcher.
   Non vale per gli accessi di emergenza (servono il biglietto e il token 365). Si salvano anche le
   impostazioni del Launcher (registro HKCU e host SSH conosciuti), per ritrovarle su un PC nuovo.
   Nel registro: `personal.key` (al massimo una voce ogni tanto per utente), `personal.sync`,
@@ -154,7 +158,7 @@ server (se la licenza lo consente), rotazione periodica, alert sugli accessi API
 | SAST multi-linguaggio e segreti | Semgrep 1.182 (regole C#, JavaScript, OWASP Top 10, segreti, Dockerfile, GitHub Actions) | 6 segnalazioni: 4 corrette (attesa sugli aggiornamenti Dependabot), 2 falsi positivi motivati nel codice → **0 aperte** |
 | Dipendenze | `dotnet list package --vulnerable` + Dependabot | Nessuna libreria vulnerabile |
 | DAST | OWASP ZAP 2.16.1, scansione attiva **con sessione da amministratore**, in modalità produzione | 1 difetto reale: il pulsante Esci non inviava il token antiforgery (logout in errore, nessun rischio CSRF perché la richiesta veniva rifiutata) → **corretto e coperto da test**. Altri avvisi analizzati: falsi positivi ("XSLT" dal testo "Microsoft 365") o comportamenti voluti (IP dei clienti mostrati ai tecnici autenticati) |
-| Test automatici | 177 test server, 157 Launcher | Includono: credenziali personali (spente di default e bloccate se spente, ciclo portale → Launcher → portale, eliminazione e pulizia dagli asset, file cifrato rifiutato con chiave o utente diversi o se modificato), visibilità dei clienti per gruppo (consentiti e negati, anche al riscatto e offline) e permessi di modifica, biglietti rubati/scaduti/riusati, token di altro tenant o senza scope, utenti in attesa o bloccati, asserzione del certificato, solo lettura verso Hudu, antiforgery, ruoli, autorizzazioni dell'accesso web (scadute, di altro utente, credenziali non proposte), versione minima del Launcher, firme del feed degli aggiornamenti (ECDSA e ML-DSA, anche con la seconda tolta), nomi di file non ammessi nel download |
+| Test automatici | 178 test server, 157 Launcher | Includono: credenziali personali (spente di default e bloccate se spente, ciclo portale → Launcher → portale, eliminazione e pulizia dagli asset, nessun nome di clienti fuori dal gruppo, file cifrato rifiutato con chiave o utente diversi o se modificato), visibilità dei clienti per gruppo (consentiti e negati, anche al riscatto e offline) e permessi di modifica, biglietti rubati/scaduti/riusati, token di altro tenant o senza scope, utenti in attesa o bloccati, asserzione del certificato, solo lettura verso Hudu, antiforgery, ruoli, autorizzazioni dell'accesso web (scadute, di altro utente, credenziali non proposte), versione minima del Launcher, firme del feed degli aggiornamenti (ECDSA e ML-DSA, anche con la seconda tolta), nomi di file non ammessi nel download |
 
 In CI (GitHub Actions) girano a ogni modifica, e ogni settimana anche senza modifiche:
 
@@ -182,10 +186,11 @@ fissate per hash del commit e Dependabot propone gli aggiornamenti dopo 7 giorni
 | Immagini Docker di compilazione ed esecuzione | Docker `/server` | Correzioni mensili di .NET e del sistema |
 | Azioni di GitHub | `/.github/workflows` | Fissate per hash |
 | Semgrep | pip `/.github/semgrep` | |
+| xterm.js del terminale (file copiati nel Launcher) | npm `/connector/terminal` | La pipeline controlla che i file coincidano con la versione di `package.json`; dopo l'aggiornamento `connector/terminal/check.sh --copy` |
 | SDK .NET (`global.json`), da cui viene anche il runtime incluso nel Launcher | dotnet-sdk `/`, `/server`, `/connector` | Correzioni mensili di .NET |
 
-Fuori da Dependabot: xterm.js (terminale) è incluso a mano nei file del Launcher e va aggiornato a
-mano; il runtime WebView2 sui PC dei tecnici si aggiorna con Edge.
+Fuori da Dependabot resta solo ciò che non è nel repository: il runtime WebView2 sui PC dei tecnici
+(si aggiorna con Edge), RustDesk e WinBox installati sui PC, il sistema operativo dell'host Docker.
 
 Correzioni di dicembre 2026 (1.5.11): .NET 11.0.1 nel portale, nelle immagini Docker e nel runtime
 del Launcher (avvisi di sicurezza .NET e ASP.NET Core del mese), `Microsoft.Bcl.Cryptography`

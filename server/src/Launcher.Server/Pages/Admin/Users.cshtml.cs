@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using Launcher.Server.Audit;
 using Launcher.Server.Data;
+using Launcher.Server.Inventory;
 using Launcher.Server.Security;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -11,7 +12,7 @@ namespace Launcher.Server.Pages.Admin;
 /// Utenti Microsoft 365: chi entra per la prima volta resta in attesa finché un amministratore non
 /// lo approva. Bloccare o rimuovere toglie l'accesso entro un minuto, anche alle sessioni aperte.
 /// </summary>
-public sealed class UsersModel(AppDbContext db, AuditService audit) : LauncherPageModel
+public sealed class UsersModel(AppDbContext db, AuditService audit, PersonalCredentialService personal) : LauncherPageModel
 {
     /// <summary>Valore del filtro per gruppo che mostra solo gli amministratori.</summary>
     public const string AdminFilter = "admin";
@@ -211,6 +212,12 @@ public sealed class UsersModel(AppDbContext db, AuditService audit) : LauncherPa
 
         db.PortalUsers.Remove(user);
         await db.SaveChangesAsync(ct);
+        // Senza utente la sua cassaforte non serve più: chi rientra con la stessa email non la eredita.
+        if (!await db.PortalUsers.AnyAsync(u => u.Email == user.Email, ct))
+        {
+            await personal.ForgetUserAsync(user.Email, ct);
+        }
+
         await audit.WriteAsync(new AuditEntry("user.remove", Email, Target: user.Email, Details: "oid " + user.ObjectId), HttpContext, ct);
         Flash = $"{Label(user)} è stato rimosso: perde l'accesso entro un minuto e, se rientra, dovrà essere approvato di nuovo.";
         return RedirectToPage();

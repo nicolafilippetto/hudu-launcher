@@ -316,15 +316,23 @@ public sealed class PersonalCredentialService(AppDbContext db, SettingsService s
 
     /// <summary>
     /// Sincronizzazione dal Launcher: l'elenco dichiarato diventa quello del portale (utente, OTP, data),
-    /// le copie eliminate dal portale o di credenziali che non esistono più vanno cancellate.
+    /// le copie eliminate dal portale, di credenziali che non esistono più o di clienti che l'utente non
+    /// vede più (cambio di gruppo) vanno cancellate. Di una credenziale non visibile non si rivela il nome.
     /// </summary>
-    public async Task<PersonalSyncResult> SyncAsync(string userEmail, IReadOnlyList<PersonalSyncItem> items, string? machine, CancellationToken ct)
+    public async Task<PersonalSyncResult> SyncAsync(string userEmail, IReadOnlyList<PersonalSyncItem> items, string? machine,
+        Func<int, bool> canSeeCompany, CancellationToken ct)
     {
         var email = userEmail.ToLowerInvariant();
         var now = time.GetUtcNow();
         var reported = items.Where(i => i.Id > 0).GroupBy(i => i.Id).Select(g => g.First()).Take(MaxPerUser).ToList();
         var reportedIds = reported.Select(i => i.Id).ToList();
-        var existing = (await db.PersonalCredentials.AsNoTracking().Where(c => reportedIds.Contains(c.Id)).Select(c => c.Id).ToListAsync(ct)).ToHashSet();
+        var existing = (await db.PersonalCredentialCompanies.AsNoTracking()
+                .Where(c => reportedIds.Contains(c.CredentialId))
+                .Select(c => new { c.CredentialId, c.CompanyId })
+                .ToListAsync(ct))
+            .Where(c => canSeeCompany(c.CompanyId))
+            .Select(c => c.CredentialId)
+            .ToHashSet();
         var entries = await db.PersonalCredentialEntries.Where(e => e.UserEmail == email).ToListAsync(ct);
         var remove = new List<int>();
         foreach (var item in reported)
@@ -376,6 +384,57 @@ public sealed class PersonalCredentialService(AppDbContext db, SettingsService s
 
         value = new string(value.Where(c => !char.IsControl(c)).ToArray());
         return value.Length > MaxUsernameLength ? value[..MaxUsernameLength] : value;
+    }
+
+    /// <summary>
+    /// Utente rimosso dal portale: si dimenticano la chiave della sua cassaforte e le sue copie. Se rientra
+    /// riparte da una cassaforte nuova; il vecchio file non si apre più.
+    /// </summary>
+    public async Task ForgetUserAsync(string userEmail, CancellationToken ct)
+    {
+        var email = userEmail.ToLowerInvariant();
+        await db.PersonalCredentialEntries.Where(e => e.UserEmail == email).ExecuteDeleteAsync(ct);
+        await db.PersonalVaults.Where(v => v.UserEmail == email).ExecuteDeleteAsync(ct);
+        await CleanupAsync(ct);
+    }
+
+    /// <summary>
+    /// L'email dell'utente è cambiata in Microsoft 365 (stesso object ID): cassaforte e copie passano al
+    /// nuovo indirizzo, così il file nei Documenti resta leggibile. Se il nuovo indirizzo ne ha già una, si
+    /// lascia com'è.
+    /// </summary>
+    public static async Task MoveUserAsync(AppDbContext db, string fromEmail, string toEmail, CancellationToken ct)
+    {
+        var from = fromEmail.ToLowerInvariant();
+        var to = toEmail.ToLowerInvariant();
+        if (from == to || await db.PersonalVaults.AnyAsync(v => v.UserEmail == to, ct))
+        {
+            return;
+        }
+
+        var vault = await db.PersonalVaults.AsNoTracking().FirstOrDefaultAsync(v => v.UserEmail == from, ct);
+        var entries = await db.PersonalCredentialEntries.AsNoTracking().Where(e => e.UserEmail == from).ToListAsync(ct);
+        if (vault is null && entries.Count == 0)
+        {
+            return;
+        }
+
+        await db.PersonalCredentialEntries.Where(e => e.UserEmail == from).ExecuteDeleteAsync(ct);
+        await db.PersonalVaults.Where(v => v.UserEmail == from).ExecuteDeleteAsync(ct);
+        var taken = (await db.PersonalCredentialEntries.AsNoTracking().Where(e => e.UserEmail == to).Select(e => e.CredentialId).ToListAsync(ct)).ToHashSet();
+        foreach (var entry in entries.Where(e => !taken.Contains(e.CredentialId)))
+        {
+            entry.UserEmail = to;
+            db.PersonalCredentialEntries.Add(entry);
+        }
+
+        if (vault is not null)
+        {
+            vault.UserEmail = to;
+            db.PersonalVaults.Add(vault);
+        }
+
+        await db.SaveChangesAsync(ct);
     }
 
     /// <summary>

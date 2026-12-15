@@ -113,6 +113,11 @@ public sealed class PortalPrincipalFactory(IDbContextFactory<AppDbContext> dbFac
             db.PortalUsers.Add(user);
         }
 
+        if (!isNew && !string.Equals(user.Email, email, StringComparison.OrdinalIgnoreCase))
+        {
+            await Inventory.PersonalCredentialService.MoveUserAsync(db, user.Email, email, cancellationToken);
+        }
+
         user.Email = email;
         user.DisplayName = string.IsNullOrWhiteSpace(name) ? null : name.Trim()[..Math.Min(name.Trim().Length, 256)];
         user.LastLoginAt = now;

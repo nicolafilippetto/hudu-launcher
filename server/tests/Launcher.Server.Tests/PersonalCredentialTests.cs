@@ -220,4 +220,66 @@ public sealed partial class IntegrationTests
             await db.PersonalCredentials.ExecuteDeleteAsync(ct);
         }
     }
+
+    [Fact]
+    public async Task Personal_sync_reveals_nothing_about_customers_outside_the_group()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (email, _) = await TechnicianInGroupAsync(GroupListMode.Allow, [1]);
+        await SetSettingAsync(SettingKeys.PersonalCredentials, "True");
+        int hidden;
+        int visible;
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var now = DateTimeOffset.UtcNow;
+            var other = new PersonalCredential { Label = "Segreta", CreatedAt = now, UpdatedAt = now };
+            var mine = new PersonalCredential { Label = "Visibile", CreatedAt = now, UpdatedAt = now };
+            db.PersonalCredentials.AddRange(other, mine);
+            await db.SaveChangesAsync(ct);
+            (hidden, visible) = (other.Id, mine.Id);
+            db.PersonalCredentialCompanies.AddRange(
+                new PersonalCredentialCompany { CredentialId = hidden, CompanyId = 2 },
+                new PersonalCredentialCompany { CredentialId = visible, CompanyId = 1 });
+            db.PersonalCredentialEntries.Add(new PersonalCredentialEntry { CredentialId = hidden, UserEmail = "collega@example.com", SavedAt = now, ReportedAt = now });
+            await db.SaveChangesAsync(ct);
+        }
+
+        try
+        {
+            // Un Launcher modificato che prova numeri a caso: quelli di clienti fuori dal gruppo vanno solo cancellati.
+            var response = await ConnectorPostAsync("/api/connector/personal/sync",
+                new { items = new[] { new { id = hidden, username = "x" }, new { id = visible, username = "y" } } }, factory.CreateConnectorToken(email));
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            var body = await response.Content.ReadAsStringAsync(ct);
+            Assert.DoesNotContain("Segreta", body, StringComparison.Ordinal);
+            Assert.DoesNotContain("Cliente Due", body, StringComparison.Ordinal);
+            Assert.Contains("Cliente Uno - Visibile", body, StringComparison.Ordinal);
+            using var json = JsonDocument.Parse(body);
+            Assert.Equal([hidden], json.RootElement.GetProperty("remove").EnumerateArray().Select(e => e.GetInt32()));
+
+            using var scope = factory.Services.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            Assert.False(await db.PersonalCredentialEntries.AnyAsync(e => e.UserEmail == email && e.CredentialId == hidden, ct));
+
+            // Email cambiata in Microsoft 365: la cassaforte segue l'utente; rimosso dal portale, si dimentica.
+            var service = scope.ServiceProvider.GetRequiredService<PersonalCredentialService>();
+            var (vaultId, _) = await service.GetVaultKeyAsync(email, ct);
+            await PersonalCredentialService.MoveUserAsync(db, email, "nuovo-" + email, ct);
+            Assert.Equal(vaultId, (await service.GetVaultAsync("nuovo-" + email, ct))?.VaultId);
+            Assert.True(await db.PersonalCredentialEntries.AnyAsync(e => e.UserEmail == "nuovo-" + email && e.CredentialId == visible, ct));
+            await service.ForgetUserAsync("nuovo-" + email, ct);
+            Assert.Null(await service.GetVaultAsync("nuovo-" + email, ct));
+        }
+        finally
+        {
+            await SetSettingAsync(SettingKeys.PersonalCredentials, "");
+            using var scope = factory.Services.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            await db.PersonalCredentialEntries.ExecuteDeleteAsync(ct);
+            await db.PersonalCredentialCompanies.ExecuteDeleteAsync(ct);
+            await db.PersonalCredentials.ExecuteDeleteAsync(ct);
+            await db.PersonalVaults.ExecuteDeleteAsync(ct);
+        }
+    }
 }
