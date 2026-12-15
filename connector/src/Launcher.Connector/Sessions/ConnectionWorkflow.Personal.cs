@@ -77,6 +77,16 @@ public sealed partial class ConnectionWorkflow
     {
         var (portal, token) = await SignInAsync(request, window, confirmPortal, _ => { }, ct);
         var info = await portal.RedeemPersonalAsync(request.Ticket, token!, ct);
+        // "Già salvata" vale per questo PC, non per il portale (che la vede salvata anche se è su un altro PC):
+        // senza una password nella cassaforte locale la si deve scrivere, altrimenti la connessione partirebbe senza.
+        var local = await LocalCopyAsync(portal, token!, info.Id, ct);
+        info = info with
+        {
+            Saved = local.HasPassword,
+            Username = local.Username ?? info.Username,
+            HasOtp = local.HasPassword ? local.HasOtp : false,
+        };
+
         // Prima si chiedono i dati, poi si apre la cassaforte: la chiave resta in memoria solo per la scrittura.
         if (PersonalCredentialDialog.Show(owner, info) is not { } input)
         {
@@ -97,6 +107,24 @@ public sealed partial class ConnectionWorkflow
         // Il portale aggiorna subito l'elenco (utente e data, mai la password).
         await SyncPersonalAsync(request with { Action = LaunchAction.Sync, Ticket = "" }, window, confirmPortal, ct);
         return info.Name;
+    }
+
+    /// <summary>Cosa c'è di questa credenziale nella cassaforte di questo PC (mai la password stessa).</summary>
+    private async Task<(bool HasPassword, string? Username, bool HasOtp)> LocalCopyAsync(PortalClient portal, string token, int id, CancellationToken ct)
+    {
+        try
+        {
+            return await WithVaultAsync(portal, token, setAsideUnreadable: false, ct, (content, _) =>
+            {
+                var secret = content.Find(id);
+                return Task.FromResult((!string.IsNullOrEmpty(secret?.Password), secret?.Username, secret?.HasOtp == true));
+            });
+        }
+        catch (VaultException)
+        {
+            // File illeggibile: al salvataggio si mette da parte e si riparte da uno nuovo.
+            return (false, null, false);
+        }
     }
 
     /// <summary>
@@ -127,10 +155,25 @@ public sealed partial class ConnectionWorkflow
             return [.. connections.Select(c => c.PersonalCredential is not null ? Warn(c, ex.Message + " Inserisci la credenziale a mano.") : c)];
         }
 
-        var now = DateTimeOffset.UtcNow;
-        return [.. connections.Select(c => c.PersonalCredential is not { } personal || c.Credential is not null ? c
-            : content.Find(personal.Id) is { } secret ? c with { Credential = new CredentialInfo(secret.Username, secret.Password) }
-            : Warn(c, $"Non hai ancora salvato la tua credenziale personale \"{personal.Name}\": salvala dal portale (Credenziali), poi riapri la connessione. Intanto inseriscila a mano."))];
+        return [.. connections.Select(c => c.PersonalCredential is not { } personal || c.Credential is not null ? c : FromVault(c, personal, content.Find(personal.Id)))];
+    }
+
+    private static ConnectionInfo FromVault(ConnectionInfo info, PersonalCredentialRef personal, PersonalSecret? secret)
+    {
+        // Nel registro solo cosa c'è, mai i valori.
+        Log.Info($"Credenziale personale \"{personal.Name}\" per {info.Name}: "
+                 + (secret is null ? "non salvata su questo PC" : $"utente {(string.IsNullOrEmpty(secret.Username) ? "assente" : "presente")}, password {(string.IsNullOrEmpty(secret.Password) ? "assente" : "presente")}"));
+        if (secret is null)
+        {
+            return Warn(info, $"Non hai ancora salvato la tua credenziale personale \"{personal.Name}\" su questo PC: salvala dal portale (Credenziali), poi riapri la connessione. Intanto inseriscila a mano.");
+        }
+
+        if (string.IsNullOrEmpty(secret.Password) || string.IsNullOrEmpty(secret.Username))
+        {
+            return Warn(info, $"Nella tua credenziale personale \"{personal.Name}\" mancano {(string.IsNullOrEmpty(secret.Username) ? "il nome utente" : "la password")}: salvala di nuovo dal portale (Credenziali > Cambia).");
+        }
+
+        return info with { Credential = new CredentialInfo(secret.Username, secret.Password) };
     }
 
     private static ConnectionInfo Warn(ConnectionInfo info, string warning) =>

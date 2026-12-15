@@ -52,10 +52,6 @@ public sealed class PersonalCredentialService(AppDbContext db, SettingsService s
 
     private IDataProtector Protector => dataProtection.CreateProtector("Launcher.PersonalVault.v1");
 
-    /// <summary>"Cliente - Domain Admin" con un solo cliente; il nome scelto se è condivisa tra più clienti.</summary>
-    public static string DisplayName(string label, IReadOnlyList<string> companyNames) =>
-        companyNames.Count == 1 ? $"{companyNames[0]} - {label}" : label;
-
     /// <summary>Nome valido: non vuoto, al massimo 100 caratteri, senza caratteri di controllo.</summary>
     public static string? ValidateLabel(string? label, List<string> errors)
     {
@@ -99,8 +95,6 @@ public sealed class PersonalCredentialService(AppDbContext db, SettingsService s
         var email = userEmail.ToLowerInvariant();
         var credentials = await db.PersonalCredentials.AsNoTracking().Where(c => credentialIds.Contains(c.Id)).ToListAsync(ct);
         var links = await db.PersonalCredentialCompanies.AsNoTracking().Where(c => credentialIds.Contains(c.CredentialId)).ToListAsync(ct);
-        var companyIds = links.Select(l => l.CompanyId).Distinct().ToList();
-        var names = await db.Companies.AsNoTracking().Where(c => companyIds.Contains(c.Id)).ToDictionaryAsync(c => c.Id, c => c.Name, ct);
         var mine = await db.PersonalCredentialEntries.AsNoTracking()
             .Where(e => e.UserEmail == email && credentialIds.Contains(e.CredentialId) && !e.DeleteRequested)
             .ToDictionaryAsync(e => e.CredentialId, ct);
@@ -109,9 +103,8 @@ public sealed class PersonalCredentialService(AppDbContext db, SettingsService s
             .Select(c =>
             {
                 var companies = byCredential[c.Id].ToHashSet();
-                var name = DisplayName(c.Label, companies.Select(id => names.GetValueOrDefault(id, "?")).ToList());
                 mine.TryGetValue(c.Id, out var entry);
-                return new PersonalOption(c.Id, name, c.Label, companies, entry?.Username, entry is not null, entry?.HasOtp == true);
+                return new PersonalOption(c.Id, c.Label, c.Label, companies, entry?.Username, entry is not null, entry?.HasOtp == true);
             })
             .OrderBy(o => o.Name, StringComparer.CurrentCultureIgnoreCase)
             .ToList();
@@ -146,7 +139,7 @@ public sealed class PersonalCredentialService(AppDbContext db, SettingsService s
             .Select(x => new PersonalCredentialView(
                 x.Credential.Id,
                 x.Credential.Label,
-                DisplayName(x.Credential.Label, x.Companies.Select(company => company.Name).ToList()),
+                x.Credential.Label,
                 x.Companies,
                 entriesBy[x.Credential.Id].Count(e => !e.DeleteRequested),
                 uses.GetValueOrDefault(x.Credential.Id),

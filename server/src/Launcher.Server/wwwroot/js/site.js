@@ -682,17 +682,27 @@
         window.setTimeout(function () { window.location.reload(); }, delay);
     });
 
-    // Nuova credenziale personale: nome che avrà (con un cliente "Cliente - Nome") e quelle già create per i clienti scelti.
+    // Nuova credenziale personale: il nome si compila da cliente e tipo ("Cliente - Domain Admin") finché il
+    // tecnico non lo scrive a mano; mostra anche quelle già create per i clienti scelti.
     var personalForm = $("[data-personal-form]");
-    function renderPersonalForm() {
+    var personalNameTouched = false;
+    function renderPersonalForm(event) {
         if (!personalForm) { return; }
         var select = $('select[name="companyIds"]', personalForm);
         var picked = Array.prototype.filter.call(select.options, function (o) { return o.selected; });
-        var name = $("[data-personal-name]", personalForm).value.trim() || "Nome";
+        var nameInput = $("[data-personal-name]", personalForm);
+        var kind = $("[data-personal-kind]", personalForm).value;
         var many = picked.length > 1;
-        $("[data-personal-label-one]", personalForm).hidden = many;
-        $("[data-personal-label-many]", personalForm).hidden = !many;
-        $("[data-personal-preview]", personalForm).textContent = picked.length === 1 ? picked[0].textContent + " - " + name : name;
+        if (event && event.target === nameInput) {
+            // Scritto a mano: non si tocca più; svuotato, torna a compilarsi da solo.
+            personalNameTouched = nameInput.value.trim() !== "";
+        } else if (!personalNameTouched || (event && event.target.matches("[data-personal-kind]") && kind)) {
+            var company = picked.length === 1 ? picked[0].textContent.trim() : "";
+            nameInput.value = kind ? (company ? company + " - " + kind : kind) : (company ? company + " - " : "");
+            personalNameTouched = false;
+        }
+        $("[data-personal-hint-one]", personalForm).hidden = many;
+        $("[data-personal-hint-many]", personalForm).hidden = !many;
         var ids = picked.map(function (o) { return o.value; });
         var any = false;
         $$("[data-personal-existing] li", personalForm).forEach(function (item) {
@@ -705,7 +715,10 @@
     }
     if (personalForm) {
         personalForm.addEventListener("change", renderPersonalForm);
-        personalForm.addEventListener("input", renderPersonalForm);
+        personalForm.addEventListener("input", function (event) {
+            // Il filtro dei clienti non cambia la scelta: non serve ricalcolare il nome.
+            if (!event.target.matches("[data-filter-options]")) { renderPersonalForm(event); }
+        });
         renderPersonalForm();
     }
 

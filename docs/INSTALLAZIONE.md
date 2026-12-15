@@ -255,8 +255,10 @@ leggono più (vanno reinseriti dalla sezione admin).
      successivo: con un Launcher più vecchio la connessione parte senza credenziale e il portale
      lo avvisa. Si possono modificare i **nomi suggeriti** (uno per riga, es. *Domain Admin*,
      *Firewall*). I tecnici creano e salvano le loro credenziali dalla pagina **Credenziali** del
-     portale: con un solo cliente il nome diventa "CLIENTE - Nome", con più clienti si sceglie un
-     nome comune che i colleghi ritrovano già proposto. Password e codice OTP si scrivono nel
+     portale: scelti il cliente e il tipo (dai nomi suggeriti) il nome si compila da solo, ad esempio
+     "CLIENTE - Domain Admin", e si può correggere; con più clienti si scrive un nome comune che i
+     colleghi ritrovano già proposto. Chi vede tutti i clienti di una credenziale può rinominarla
+     (il nome cambia per tutti). Password e codice OTP si scrivono nel
      Launcher e finiscono nel file `Documenti\Hudu Launcher\credenziali-personali.hlvault`, che
      contiene anche il backup delle impostazioni del Launcher (ripristinate su un PC nuovo alla
      prima sincronizzazione). **Amministrazione → Credenziali personali** mostra chi le ha salvate
