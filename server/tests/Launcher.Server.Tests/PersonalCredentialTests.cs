@@ -43,7 +43,7 @@ public sealed partial class IntegrationTests
         return System.Web.HttpUtility.ParseQueryString(url.Query)["ticket"]!;
     }
 
-    [GeneratedRegex("data-launch=\"([^\"]+)\"")]
+    [GeneratedRegex("data-launch href=\"([^\"]+)\"")]
     private static partial Regex LaunchRegex();
 
     [Fact]

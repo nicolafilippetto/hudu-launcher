@@ -668,9 +668,10 @@
     });
 
     // Credenziali personali: biglietto appena creato dal portale, si apre il Launcher per salvarla.
-    var launch = $("[data-launch]");
-    if (launch && launch.getAttribute("data-launch").indexOf("hudulauncher://") === 0) {
-        window.location.href = launch.getAttribute("data-launch");
+    // Il link è scritto dal server; qui si clicca soltanto, e solo se porta al Launcher.
+    var launch = $("a[data-launch]");
+    if (launch && launch.protocol === "hudulauncher:") {
+        launch.click();
     }
 
     // "Sincronizza ora": apre il Launcher, poi la pagina si ricarica per mostrare l'esito.
