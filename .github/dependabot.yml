@@ -23,6 +23,9 @@ updates:
     groups:
       dotnet:
         patterns: ["Microsoft.*", "System.*", "dotnet-ef"]
+      # Librerie dei test (non finiscono nel portale): una sola pull request.
+      test:
+        patterns: ["xunit*"]
 
   # Launcher: MSAL (accesso 365), WebView2, SSH.NET, Velopack. Lo strumento vpk della pipeline
   # segue la versione di Velopack scritta qui (build.yml).
@@ -36,6 +39,9 @@ updates:
       # MSAL e il suo broker (WAM) vanno alla stessa versione: separati, il restore fallisce.
       msal:
         patterns: ["Microsoft.Identity.Client*"]
+      # Librerie dei test (non finiscono nel Launcher): una sola pull request.
+      test:
+        patterns: ["xunit*", "Microsoft.NET.Test.Sdk"]
 
   - package-ecosystem: docker
     directory: /server
