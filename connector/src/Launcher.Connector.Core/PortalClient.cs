@@ -92,11 +92,34 @@ public sealed record WebOptions(
     public double ZoomFactor => Math.Clamp(Zoom, 25, 500) / 100.0;
 }
 
-/// <summary>Credenziale proponibile per l'accesso a una pagina web: nome e utente, senza password.</summary>
+/// <summary>
+/// Credenziale proponibile per l'accesso a una pagina web: nome e utente, senza password. Un ID negativo è
+/// una credenziale personale: la password si prende dalla cassaforte del Launcher, non dal portale.
+/// </summary>
 public sealed record WebLoginCandidate(int Id, string Name, string? Username)
 {
     public string Label => string.IsNullOrWhiteSpace(Username) ? Name : $"{Name} — {Username}";
+
+    public int? PersonalId => Id < 0 ? -Id : null;
 }
+
+/// <summary>Credenziale personale della connessione: si prende dalla cassaforte del Launcher.</summary>
+public sealed record PersonalCredentialRef(int Id, string Name);
+
+/// <summary>Chiave della cassaforte (AES-256 in Base64) e identificativo del file, dal portale.</summary>
+public sealed record PersonalKey(string VaultId, string Key);
+
+/// <summary>Quello che il Launcher dichiara al portale per ogni credenziale: mai la password né il segreto OTP.</summary>
+public sealed record PersonalSyncItem(int Id, string? Username, bool HasOtp, DateTimeOffset SavedAt);
+
+public sealed record PersonalSyncName(int Id, string Name);
+
+/// <summary>Da cancellare dalla cassaforte e nomi aggiornati delle altre.</summary>
+public sealed record PersonalSyncResult(IReadOnlyList<int> Remove, IReadOnlyList<PersonalSyncName> Names, DateTimeOffset SyncedAt);
+
+/// <summary>Credenziale da salvare o cambiare, dal biglietto creato nel portale.</summary>
+/// <param name="Saved">Il tecnico l'ha già salvata (allora la password vuota lascia quella attuale).</param>
+public sealed record PersonalTicketInfo(int Id, string Name, IReadOnlyList<string> Companies, string? Username, bool HasOtp, bool Saved = false);
 
 /// <summary>
 /// Credenziali proponibili per la pagina e autorizzazione della scheda con cui chiedere al portale
@@ -147,7 +170,8 @@ public sealed record ConnectionInfo(
     string? HuduUrl = null,
     WebOptions? Web = null,
     WebLoginInfo? WebLogin = null,
-    DatabaseInfo? Database = null)
+    DatabaseInfo? Database = null,
+    PersonalCredentialRef? PersonalCredential = null)
 {
     public bool IsDirect => Gateway is null;
 
@@ -294,6 +318,26 @@ public sealed class PortalClient(HttpClient http, Uri portal)
         using var response = await SendAsync(request, ct);
         return await response.Content.ReadFromJsonAsync<CredentialInfo>(Json, ct)
             ?? throw new PortalException("Risposta del portale non valida.");
+    }
+
+    /// <summary>Chiave della cassaforte delle credenziali personali (solo con il token 365 dell'utente).</summary>
+    public async Task<PersonalKey> GetPersonalKeyAsync(string accessToken, CancellationToken ct) =>
+        await PostAsync<PersonalKey>("api/connector/personal/key", new { }, accessToken, ct);
+
+    /// <summary>Dichiara le credenziali della cassaforte (utente e OTP sì/no, mai le password).</summary>
+    public async Task<PersonalSyncResult> SyncPersonalAsync(IReadOnlyList<PersonalSyncItem> items, string accessToken, CancellationToken ct) =>
+        await PostAsync<PersonalSyncResult>("api/connector/personal/sync", new { items }, accessToken, ct);
+
+    /// <summary>Riscatta il biglietto per salvare o cambiare una credenziale personale.</summary>
+    public async Task<PersonalTicketInfo> RedeemPersonalAsync(string ticket, string accessToken, CancellationToken ct) =>
+        await PostAsync<PersonalTicketInfo>("api/connector/personal/redeem", new { ticket }, accessToken, ct);
+
+    private async Task<T> PostAsync<T>(string path, object body, string accessToken, CancellationToken ct)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Post, new Uri(Portal, path)) { Content = JsonContent.Create(body) };
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
+        using var response = await SendAsync(request, ct);
+        return await response.Content.ReadFromJsonAsync<T>(Json, ct) ?? throw new PortalException("Risposta del portale non valida.");
     }
 
     /// <summary>Riscatta il biglietto; senza token solo per i biglietti degli admin locali.</summary>

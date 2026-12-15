@@ -51,6 +51,10 @@ public sealed class EntraAuth
         }
     }
 
+    /// <summary>Token senza finestre (null se serve l'accesso interattivo): per le operazioni in background.</summary>
+    public Task<string?> GetTokenSilentAsync(ConnectorConfig config, IntPtr window, CancellationToken ct) =>
+        TrySilentAsync(GetApp(config, window), [config.Scope!], ct);
+
     private static async Task<string?> TrySilentAsync(IPublicClientApplication app, string[] scopes, CancellationToken ct)
     {
         try

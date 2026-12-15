@@ -55,7 +55,7 @@ un tunnel RustDesk. Nessuna credenziale da digitare, nessun segreto salvato sul 
 | Componente | Tecnologia | Responsabilità | Segreti che conosce |
 |---|---|---|---|
 | Server | ASP.NET Core, Docker | Portale web, API, cache, biglietti, audit, rate limit | Chiave API Hudu, token API RustDesk, password RustDesk |
-| Connettore | C# / WPF .NET 11, installer per utente (Velopack) via Intune | Gestore `hudulauncher://`, tunnel, RDP integrato | Nessuno a riposo; una credenziale in memoria durante la sessione |
+| Connettore | C# / WPF .NET 11, installer per utente (Velopack) via Intune | Gestore `hudulauncher://`, tunnel, RDP integrato | Una credenziale in memoria durante la sessione; credenziali personali (facoltative) nel file cifrato dei Documenti, senza la chiave |
 | WAF / proxy inverso | Esistente | Unico ingresso pubblico, certificato, IPS | — |
 | Entra ID | Servizio Microsoft | Login 365 del portale (OIDC) e del connettore (WAM), Accesso condizionale, gruppi assegnati all'app | — |
 | RustDesk Pro | Esistente | Trasporto cifrato verso i clienti, autorizzazione dei dispositivi | — |
@@ -152,8 +152,31 @@ solo quando il tecnico sceglie la credenziale da compilare, e finisce direttamen
 
 ### 4.4 Permessi
 
-Nessuna granularità: tutti i tecnici vedono tutti i clienti. Accesso al portale riservato a
-un gruppo Entra (es. `SG-Launcher-Tecnici`) assegnato all'app enterprise.
+Gruppi di tecnici nel portale (clienti consentiti o negati, modifica delle connessioni,
+"Apri in Hudu"); gli amministratori non hanno gruppo e vedono tutto. Accesso al portale
+riservato a un gruppo Entra (es. `SG-Launcher-Tecnici`) assegnato all'app enterprise.
+
+### 4.5 Credenziali personali
+
+Per gli apparati dove ogni tecnico usa il proprio utente. Il portale salva solo i metadati
+(`PersonalCredential`: nome; `PersonalCredentialCompany`: clienti; `PersonalCredentialEntry`:
+chi l'ha salvata, nome utente, OTP sì/no; `PersonalVault`: identificativo e chiave cifrata
+della cassaforte di ogni utente). Sull'asset e sulle connessioni aggiuntive la scelta resta
+nel campo `PasswordId`, con un numero **negativo** (`-id`) per le credenziali personali: le
+password di Hudu hanno sempre id positivi, quindi non si confondono.
+
+| Endpoint (token del Launcher) | Uso |
+|---|---|
+| `POST /api/connector/personal/key` | Identificativo e chiave della cassaforte dell'utente |
+| `POST /api/connector/personal/sync` | Il Launcher invia l'elenco salvato; riceve quelle da togliere e i nomi aggiornati |
+| `POST /api/connector/personal/redeem` | Riscatto del biglietto `hudulauncher://credential?ticket=…` della pagina Credenziali |
+
+`hudulauncher://sync?portal=…` (senza biglietto) chiede al Launcher una sincronizzazione: parte
+solo dal portale; in più il Launcher sincronizza da solo all'avvio e ogni 4 ore, se il file
+esiste già. Alla connessione il riscatto indica la credenziale personale (id e nome) invece della
+password; il Launcher la cerca nel proprio file e, se manca, apre la sessione senza credenziale
+con un avviso. Una credenziale senza più nessun tecnico che l'abbia salvata viene eliminata dopo
+un giorno e tolta da asset e connessioni.
 
 ## 5. Dati
 

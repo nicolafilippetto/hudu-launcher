@@ -11,7 +11,8 @@
     <div>
         <h1>Utenti</h1>
         <p class="muted">
-            Chi accede con Microsoft 365 per la prima volta resta in attesa finché un amministratore non lo approva.
+            Chi accede con Microsoft 365 per la prima volta resta in attesa finché un amministratore non lo approva,
+            come amministratore oppure come tecnico in un <a href="/Admin/Groups">gruppo</a>.
             Gli utenti sono riconosciuti dal loro identificativo Entra (object ID), non dall'email: bloccare o rimuovere
             toglie l'accesso entro un minuto, anche al Launcher. Chi viene rimosso, se rientra, torna in attesa.
         </p>
@@ -38,19 +39,41 @@
                             <td class="small muted">@Format.Relative(user.FirstSeenAt)</td>
                             <td class="small muted mono">@user.LastIp</td>
                             <td class="row-actions">
-                                <form method="post" asp-page-handler="Approve" class="inline">
-                                    <input type="hidden" name="id" value="@user.Id" />
-                                    <button class="btn btn-primary btn-sm" type="submit">Approva</button>
-                                </form>
-                                <form method="post" asp-page-handler="Approve" class="inline" data-confirm="Approvare @user.Email come amministratore?">
-                                    <input type="hidden" name="id" value="@user.Id" />
-                                    <input type="hidden" name="admin" value="true" />
-                                    <button class="btn btn-secondary btn-sm" type="submit">Come admin</button>
-                                </form>
+                                <button type="button" class="btn btn-primary btn-sm" data-open-dialog="approve-@user.Id">Approva…</button>
                                 <form method="post" asp-page-handler="Block" class="inline" data-confirm="Rifiutare e bloccare @user.Email?">
                                     <input type="hidden" name="id" value="@user.Id" />
                                     <button class="btn btn-ghost btn-sm" type="submit">Rifiuta</button>
                                 </form>
+                                <dialog class="modal modal-sm" id="approve-@user.Id" aria-label="Approva @user.Email">
+                                    <header class="modal-head">
+                                        <div>
+                                            <h2>Approva @(user.DisplayName ?? user.Email)</h2>
+                                            <p class="muted small">@user.Email</p>
+                                        </div>
+                                        <button type="button" class="btn btn-ghost btn-icon" data-close-modal title="Chiudi"><svg><use href="#i-x" /></svg></button>
+                                    </header>
+                                    <form method="post" asp-page-handler="Approve" class="modal-pad stack" data-approve-form>
+                                        <input type="hidden" name="id" value="@user.Id" />
+                                        <label class="choice">
+                                            <input type="radio" name="admin" value="false" checked />
+                                            <span><strong>Tecnico</strong><br /><span class="muted small">Vede i clienti e ha i permessi del gruppo scelto.</span></span>
+                                        </label>
+                                        <label class="field approve-group">
+                                            <span>Gruppo</span>
+                                            <select class="input" name="groupId">
+                                                @foreach (var g in Model.Groups)
+                                                {
+                                                    <option value="@g.Id" selected="@g.IsDefault">@g.Name@(g.IsDefault ? " (predefinito)" : "")</option>
+                                                }
+                                            </select>
+                                        </label>
+                                        <label class="choice">
+                                            <input type="radio" name="admin" value="true" />
+                                            <span><strong>Amministratore</strong><br /><span class="muted small">Vede e fa tutto, compresa l'amministrazione del portale. Non ha gruppo.</span></span>
+                                        </label>
+                                        <div class="actions"><button class="btn btn-primary" type="submit">Approva</button></div>
+                                    </form>
+                                </dialog>
                             </td>
                         </tr>
                     }
@@ -61,26 +84,73 @@
 </section>
 
 <section class="card">
-    <h2 class="card-title">Utenti approvati <span class="count">@Model.Approved.Count</span></h2>
+    <h2 class="card-title">Utenti approvati <span class="count">@(Model.Approved.Count == Model.ApprovedTotal ? $"{Model.ApprovedTotal}" : $"{Model.Approved.Count} di {Model.ApprovedTotal}")</span></h2>
+    <form method="get" class="filter-bar" role="search" data-autosubmit>
+        <input class="input" type="search" name="q" value="@Model.Query" placeholder="Cerca per nome, email o gruppo…" aria-label="Cerca utenti" />
+        <select class="input" name="group" aria-label="Filtra per gruppo">
+            <option value="">Tutti i gruppi e ruoli</option>
+            <option value="@Launcher.Server.Pages.Admin.UsersModel.AdminFilter" selected="@(Model.GroupFilter == Launcher.Server.Pages.Admin.UsersModel.AdminFilter)">Solo amministratori</option>
+            @foreach (var g in Model.Groups)
+            {
+                <option value="@g.Id" selected="@(Model.GroupFilter == g.Id.ToString(System.Globalization.CultureInfo.InvariantCulture))">Gruppo: @g.Name</option>
+            }
+        </select>
+        <button class="btn btn-secondary" type="submit"><svg><use href="#i-search" /></svg>Filtra</button>
+        @if (!string.IsNullOrEmpty(Model.Query) || !string.IsNullOrEmpty(Model.GroupFilter))
+        {
+            <a class="btn btn-ghost" href="/Admin/Users">Azzera</a>
+        }
+    </form>
     @if (Model.Approved.Count == 0)
     {
-        <p class="muted small">Ancora nessuno: approva le richieste qui sopra.</p>
+        <p class="muted small">@(Model.ApprovedTotal == 0 ? "Ancora nessuno: approva le richieste qui sopra." : "Nessun utente corrisponde ai filtri.")</p>
     }
     else
     {
+        <form method="post" id="bulk-users" class="bulk-bar" hidden data-bulk-users>
+            <input type="hidden" name="q" value="@Model.Query" />
+            <input type="hidden" name="group" value="@Model.GroupFilter" />
+            <strong data-bulk-users-count></strong>
+            <select class="input input-sm" name="groupId" aria-label="Gruppo di destinazione">
+                @foreach (var g in Model.Groups)
+                {
+                    <option value="@g.Id">@g.Name</option>
+                }
+            </select>
+            <button class="btn btn-primary btn-sm" type="submit" asp-page-handler="BulkGroup">Sposta nel gruppo</button>
+            <button class="btn btn-ghost btn-sm" type="submit" asp-page-handler="BulkBlock" data-confirm-click="Bloccare gli utenti selezionati? Perdono l'accesso entro un minuto.">Blocca</button>
+            <span class="muted small">Gli amministratori non hanno gruppo e restano esclusi dallo spostamento.</span>
+        </form>
         <div class="table-wrap">
             <table class="table">
-                <thead><tr><th>Nome</th><th>Email</th><th>Ruolo</th><th>Ultimo accesso</th><th>Approvato</th><th></th></tr></thead>
+                <thead><tr><th class="pick"><input type="checkbox" data-pick-all-users aria-label="Seleziona tutti" /></th><th>Nome</th><th>Email</th><th>Ruolo e gruppo</th><th>Launcher</th><th>Ultimo accesso</th><th></th></tr></thead>
                 <tbody>
                     @foreach (var user in Model.Approved)
                     {
                         var self = Model.IsSelf(user);
+                        var group = Model.GroupOf(user);
+                        Model.Launchers.TryGetValue(user.Email, out var launcher);
                         <tr>
+                            <td class="pick">
+                                @if (!self)
+                                {
+                                    <input type="checkbox" name="ids" value="@user.Id" form="bulk-users" data-pick-user aria-label="Seleziona @user.Email" />
+                                }
+                            </td>
                             <td><strong>@(user.DisplayName ?? "—")</strong>@if (self) { <span class="chip">tu</span> }</td>
                             <td><span title="Object ID @user.ObjectId">@user.Email</span></td>
-                            <td><span class="chip @(user.IsAdmin ? "chip-ok" : "")">@(user.IsAdmin ? "Amministratore" : "Tecnico")</span></td>
+                            <td>
+                                @if (user.IsAdmin)
+                                {
+                                    <span class="chip chip-ok">Amministratore</span>
+                                }
+                                else
+                                {
+                                    <a class="chip chip-link" href="/Admin/Group/@group?.Id"><svg><use href="#i-users" /></svg>@(group?.Name ?? "—")</a>
+                                }
+                            </td>
+                            <td class="small muted">@(launcher is null ? "—" : $"{launcher.Version ?? "?"} · {Format.Relative(launcher.LastSeenAt)}")</td>
                             <td class="small muted">@(user.LastLoginAt is null ? "—" : Format.Relative(user.LastLoginAt.Value))</td>
-                            <td class="small muted">@(user.DecidedAt is null ? "—" : Format.Relative(user.DecidedAt.Value))@(user.DecidedBy is null ? "" : $" da {user.DecidedBy}")</td>
                             <td class="row-actions">
                                 @if (!self)
                                 {
@@ -90,11 +160,26 @@
                                             <div>
                                                 <h2>@(user.DisplayName ?? user.Email)</h2>
                                                 <p class="muted small">@user.Email · object ID <span class="mono">@Short(user.ObjectId)</span></p>
+                                                <p class="muted small">Approvato @(user.DecidedAt is null ? "—" : Format.Relative(user.DecidedAt.Value))@(user.DecidedBy is null ? "" : $" da {user.DecidedBy}")</p>
                                             </div>
                                             <button type="button" class="btn btn-ghost btn-icon" data-close-modal title="Chiudi"><svg><use href="#i-x" /></svg></button>
                                         </header>
                                         <div class="modal-pad stack">
-                                            <form method="post" asp-page-handler="SetAdmin">
+                                            @if (!user.IsAdmin)
+                                            {
+                                                <form method="post" asp-page-handler="SetGroup" class="input-row">
+                                                    <input type="hidden" name="id" value="@user.Id" />
+                                                    <select class="input" name="groupId" aria-label="Gruppo">
+                                                        @foreach (var g in Model.Groups)
+                                                        {
+                                                            <option value="@g.Id" selected="@(g.Id == group?.Id)">@g.Name</option>
+                                                        }
+                                                    </select>
+                                                    <button class="btn btn-secondary" type="submit">Cambia gruppo</button>
+                                                </form>
+                                            }
+                                            <form method="post" asp-page-handler="SetAdmin"
+                                                  data-confirm="@(user.IsAdmin ? $"Togliere i permessi di amministratore a {user.Email}? Tornerà tecnico nel gruppo predefinito." : $"Rendere {user.Email} amministratore? Vedrà e potrà fare tutto.")">
                                                 <input type="hidden" name="id" value="@user.Id" />
                                                 <input type="hidden" name="admin" value="@(user.IsAdmin ? "false" : "true")" />
                                                 <button class="btn btn-secondary btn-sm" type="submit">@(user.IsAdmin ? "Togli i permessi di amministratore" : "Rendi amministratore")</button>
@@ -134,7 +219,7 @@
                             <td><span title="Object ID @user.ObjectId">@user.Email</span></td>
                             <td class="small muted">@(user.DecidedAt is null ? "—" : Format.Relative(user.DecidedAt.Value))@(user.DecidedBy is null ? "" : $" da {user.DecidedBy}")</td>
                             <td class="row-actions">
-                                <form method="post" asp-page-handler="Approve" class="inline" data-confirm="Riattivare @user.Email come tecnico?">
+                                <form method="post" asp-page-handler="Approve" class="inline" data-confirm="Riattivare @user.Email come tecnico, nel gruppo di prima (o nel predefinito)?">
                                     <input type="hidden" name="id" value="@user.Id" />
                                     <button class="btn btn-secondary btn-sm" type="submit">Riattiva</button>
                                 </form>

@@ -90,6 +90,13 @@ jobs:
           if grep -q "has the following vulnerable packages" vulnerable.txt; then status=1; fi
           exit $status
 
+      # xterm.js è copiato nei file del Launcher: deve essere la versione di package.json (seguita da
+      # Dependabot) e senza vulnerabilità note.
+      - name: Terminale (xterm.js)
+        run: |
+          connector/terminal/check.sh
+          cd connector/terminal && npm audit --audit-level=moderate
+
   dependency-review:
     name: Dipendenze nuove nella pull request
     if: github.event_name == 'pull_request'

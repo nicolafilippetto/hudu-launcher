@@ -17,6 +17,10 @@ public static class SettingKeys
     public const string TicketSeconds = "portal.ticketSeconds";
     public const string TimeZone = "portal.timeZone";
     public const string AuditRetentionDays = "portal.auditRetentionDays";
+    /// <summary>"True"/"False": credenziali personali dei tecnici (spente se manca).</summary>
+    public const string PersonalCredentials = "portal.personalCredentials";
+    /// <summary>Nomi proposti per le nuove credenziali personali, uno per riga.</summary>
+    public const string PersonalCredentialNames = "portal.personalCredentialNames";
 
     public const string HuduBaseUrl = "hudu.baseUrl";
     public const string HuduApiKey = "hudu.apiKey";
@@ -230,6 +234,21 @@ public sealed class SettingsService(IDbContextFactory<AppDbContext> dbFactory, I
         GetInt(SettingKeys.TicketSeconds, 30, 10, 120),
         Get(SettingKeys.TimeZone) ?? "Europe/Rome",
         GetInt(SettingKeys.AuditRetentionDays, 365, 30, 3650));
+
+    /// <summary>Credenziali personali attive (interruttore globale delle impostazioni).</summary>
+    public bool PersonalCredentialsEnabled => GetBool(SettingKeys.PersonalCredentials, false);
+
+    /// <summary>Nomi proposti per le nuove credenziali personali, generici e modificabili dagli admin.</summary>
+    public IReadOnlyList<string> PersonalCredentialNames =>
+        (Get(SettingKeys.PersonalCredentialNames) ?? DefaultPersonalCredentialNames)
+            .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Where(n => n.Length <= 100)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Take(50)
+            .ToList();
+
+    public const string DefaultPersonalCredentialNames =
+        "Domain Admin\nAmministratore locale\nFirewall\nSwitch\nAccess point\nHypervisor\nvCenter\nNAS\nBackup\nDatabase\nStampanti\nPosta";
 
     /// <summary>Predefiniti RDP scelti dagli admin (solo le opzioni impostate).</summary>
     public Dictionary<string, string> RdpDefaults => Connections.RdpOptionCatalog.Parse(Get(SettingKeys.RdpDefaults));

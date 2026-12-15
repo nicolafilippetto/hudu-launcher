@@ -135,6 +135,64 @@ public static class ConnectorSettings
         set => SaveUserValue("WindowPlacement", value);
     }
 
+    /// <summary>
+    /// Credenziali personali: quante sono nella cassaforte e quando si è sincronizzato l'ultima volta (solo per
+    /// la barra in basso; nessun dato delle credenziali nel registro).
+    /// </summary>
+    public static (int Count, DateTimeOffset? LastSync) PersonalStatus
+    {
+        get
+        {
+            var count = int.TryParse(Read("PersonalCount"), out var n) ? n : 0;
+            var last = DateTimeOffset.TryParse(Read("PersonalLastSync"), System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.AssumeUniversal, out var at) ? at : (DateTimeOffset?)null;
+            return (count, last);
+        }
+    }
+
+    public static void SavePersonalStatus(int count, DateTimeOffset lastSync)
+    {
+        SaveUserValue("PersonalCount", count.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        SaveUserValue("PersonalLastSync", lastSync.ToString("O", System.Globalization.CultureInfo.InvariantCulture));
+    }
+
+    /// <summary>Preferenze da non copiare nella cassaforte: legate a questo PC o allo stato della cassaforte stessa.</summary>
+    private static readonly HashSet<string> NotBackedUp = new(StringComparer.OrdinalIgnoreCase) { "WindowPlacement", "PersonalCount", "PersonalLastSync" };
+
+    /// <summary>Preferenze dell'utente (HKCU, non i criteri), da copiare nella cassaforte per un PC nuovo.</summary>
+    public static Dictionary<string, string> UserValues()
+    {
+        var values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        using var key = Registry.CurrentUser.OpenSubKey(UserKey);
+        foreach (var name in key?.GetValueNames() ?? [])
+        {
+            if (!NotBackedUp.Contains(name) && key!.GetValue(name) is string value)
+            {
+                values[name] = value;
+            }
+        }
+
+        return values;
+    }
+
+    /// <summary>Ripristina dalla copia le preferenze che su questo PC mancano (non sovrascrive mai). Restituisce quante.</summary>
+    public static int RestoreMissingUserValues(IReadOnlyDictionary<string, string> backup)
+    {
+        using var key = Registry.CurrentUser.CreateSubKey(UserKey);
+        var existing = key.GetValueNames().ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var restored = 0;
+        foreach (var (name, value) in backup)
+        {
+            if (!NotBackedUp.Contains(name) && !existing.Contains(name) && name.Length <= 64 && value.Length <= 4096)
+            {
+                key.SetValue(name, value, RegistryValueKind.String);
+                restored++;
+            }
+        }
+
+        return restored;
+    }
+
     /// <summary>Copia del tnsnames.ora prima della prima modifica del Launcher (per sicurezza).</summary>
     public static string TnsNamesBackupFile => Path.Combine(DataDirectory, "tnsnames.backup.ora");
 

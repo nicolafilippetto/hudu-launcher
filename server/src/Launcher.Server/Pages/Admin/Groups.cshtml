@@ -1,0 +1,57 @@
+@page
+@model Launcher.Server.Pages.Admin.GroupsModel
+@{
+    ViewData["Title"] = "Gruppi";
+    ViewData["AdminSection"] = "groups";
+}
+<div class="page-head">
+    <div>
+        <h1>Gruppi</h1>
+        <p class="muted">
+            Ogni tecnico è in un solo gruppo, che decide quali clienti vede (elenco dei <strong>consentiti</strong> oppure
+            dei <strong>negati</strong>) e cosa può fare. Gli amministratori non hanno gruppo: vedono e fanno tutto.
+            Il gruppo <strong>predefinito</strong> viene proposto quando si approva un nuovo utente.
+        </p>
+    </div>
+</div>
+
+<section class="card">
+    <h2 class="card-title">Nuovo gruppo</h2>
+    <form method="post" asp-page-handler="Create" class="inline-form">
+        <input class="input" name="name" maxlength="100" required placeholder="Nome del gruppo (es. Helpdesk, Consulenti esterni)" autocomplete="off" />
+        <button class="btn btn-primary" type="submit"><svg><use href="#i-plus" /></svg>Crea</button>
+    </form>
+    <p class="muted small">Un gruppo nuovo parte con l'elenco dei consentiti vuoto: non vede alcun cliente finché non ne aggiungi.</p>
+</section>
+
+<div class="table-wrap">
+    <table class="table">
+        <thead><tr><th>Gruppo</th><th>Clienti</th><th>Tecnici</th><th>Permessi</th><th></th></tr></thead>
+        <tbody>
+            @foreach (var row in Model.Groups)
+            {
+                <tr>
+                    <td>
+                        <a href="/Admin/Group/@row.Group.Id"><strong>@row.Group.Name</strong></a>
+                        @if (row.Group.IsDefault)
+                        {
+                            <span class="chip chip-ok" title="Proposto all'approvazione dei nuovi utenti">predefinito</span>
+                        }
+                    </td>
+                    <td>
+                        <span class="chip @(row.Group.Mode == GroupListMode.Allow ? "" : "chip-warn")" title="@(row.Group.Mode == GroupListMode.Allow ? "Elenco dei consentiti: i nuovi clienti di Hudu non si vedono finché non si aggiungono" : "Elenco dei negati: i nuovi clienti di Hudu si vedono subito")">
+                            @(row.Group.Mode == GroupListMode.Allow ? "consentiti" : "negati")
+                        </span>
+                        @Launcher.Server.Pages.Admin.GroupRules.Describe(row.Group, row.Companies)
+                    </td>
+                    <td>@row.Members</td>
+                    <td>
+                        <span class="chip @(row.Group.CanEditConnections ? "chip-ok" : "")">@(row.Group.CanEditConnections ? "modifica connessioni" : "sola lettura")</span>
+                        <span class="chip @(row.Group.CanOpenInHudu ? "chip-ok" : "")">@(row.Group.CanOpenInHudu ? "apri in Hudu" : "senza link a Hudu")</span>
+                    </td>
+                    <td class="row-actions"><a class="btn btn-ghost btn-sm" href="/Admin/Group/@row.Group.Id">Gestisci</a></td>
+                </tr>
+            }
+        </tbody>
+    </table>
+</div>

@@ -201,6 +201,29 @@
     </form>
 </section>
 
+<section class="card" id="personal">
+    <h2 class="card-title"><svg><use href="#i-key" /></svg>Credenziali personali</h2>
+    <form method="post" asp-page-handler="Personal" class="grid grid-2">
+        <label class="check span-all">
+            <input type="checkbox" name="personalEnabled" value="true" checked="@Model.PersonalCredentialsEnabled" />
+            <span>
+                Attiva le credenziali personali dei tecnici
+                <small class="muted block">Per i clienti dove ognuno ha la propria utenza. Utente, password e OTP si scrivono solo nel Launcher
+                e restano nei Documenti del tecnico, in un file cifrato con una chiave che il portale dà solo al suo Launcher con l'accesso
+                Microsoft 365 (richiede il Launcher @Launcher.Server.Endpoints.ApiEndpoints.PersonalCredentialsVersion o successivo). Il portale
+                conosce solo nomi e utenti. Spegnendo l'opzione le connessioni non le usano più, ma nulla viene cancellato.
+                Panoramica in <a href="/Admin/PersonalCredentials">Credenziali personali</a>.</small>
+            </span>
+        </label>
+        <label class="field span-all">
+            <span>Nomi proposti per le nuove credenziali (uno per riga)</span>
+            <textarea class="input" name="personalNames" rows="5">@Model.PersonalCredentialNames</textarea>
+            <small class="muted">Con un solo cliente il nome diventa "Cliente - Nome". Lasciando vuoto si torna ai nomi predefiniti.</small>
+        </label>
+        <div class="actions span-all"><button class="btn btn-primary" type="submit">Salva</button></div>
+    </form>
+</section>
+
 <section class="card" id="portal">
     <h2 class="card-title"><svg><use href="#i-settings" /></svg>Portale</h2>
     <form method="post" asp-page-handler="Portal" class="grid grid-2">

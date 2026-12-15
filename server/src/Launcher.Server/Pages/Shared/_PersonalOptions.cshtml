@@ -1,0 +1,12 @@
+@model (IReadOnlyList<Launcher.Server.Inventory.PersonalOption>? Options, int? Selected)
+@* Credenziali personali previste per il cliente: ognuno usa la propria copia, salvata nel suo Launcher. *@
+@if (Model.Options is { Count: > 0 } options)
+{
+    <optgroup label="Credenziali personali (ogni tecnico usa la sua)">
+        @foreach (var o in options)
+        {
+            var value = PersonalCredentialRef.ToPasswordId(o.Id);
+            <option value="@value" selected="@(Model.Selected == value)">@o.Name@(o.Saved ? "" : " — non ancora salvata da te")</option>
+        }
+    </optgroup>
+}

@@ -10,6 +10,7 @@ Stato: dicembre 2026.
 | Password dei clienti | **Non salvate.** Lette da Hudu solo al momento della connessione, consegnate al Launcher e scartate | Mai su disco, mai nei log |
 | Elenco asset, IP, nomi delle credenziali e nomi utente | Cache SQLite nel volume Docker | Solo metadati, nessun segreto |
 | Chiave API di Hudu, token RustDesk, password di connessione RustDesk, chiave privata del certificato Entra | Database, **cifrati** (ASP.NET Data Protection, AES) | Le chiavi di cifratura sono a loro volta cifrate (AES-GCM) con la chiave master, fuori dal database (Docker secret, file 400 di proprietà del container) |
+| Credenziali personali dei tecnici | **Password e segreti OTP solo sul PC del tecnico**, in `Documenti\Hudu Launcher\credenziali-personali.hlvault`. Nel portale solo nome, clienti, nome utente e data di salvataggio | File cifrato AES-256-GCM con una chiave di 256 bit per utente, conservata nel portale cifrata con Data Protection (chiave master) |
 | Account admin di emergenza | Database (ASP.NET Identity) | Password con hash PBKDF2, MFA TOTP obbligatoria, codici di recupero monouso |
 | Registro accessi | Database | Chi, cosa, quando, da quale IP; conservazione configurabile |
 
@@ -34,6 +35,34 @@ server (se la licenza lo consente), rotazione periodica, alert sugli accessi API
   assoluta: il ricontrollo di ogni minuto non la allunga). Non si possono approvare due utenti con la
   stessa email. In Entra restano consigliati assegnazione utente obbligatoria e Accesso condizionale
   con MFA: le due barriere sono indipendenti.
+- **Gruppi**: ogni tecnico è in un solo gruppo (gli amministratori in nessuno: vedono tutto). Il
+  gruppo ha un elenco di clienti *consentiti* (vede solo quelli) o *negati* (vede tutti gli altri,
+  compresi i clienti nuovi di Hudu) e due permessi: modificare le connessioni e vedere i collegamenti
+  "Apri in Hudu". Il controllo è lato server in un punto solo (`AccessService`, applicato a ogni
+  lettura dell'inventario per utente): ricerca, pagine, editor, modifiche in blocco, preferiti,
+  creazione **e riscatto** dei biglietti, cache offline e accesso web. Un cliente fuori dal gruppo
+  risponde come inesistente; un cambio di gruppo vale dalla richiesta successiva, anche per un
+  biglietto già emesso. Per i gruppi ristretti (es. consulenti esterni) conviene l'elenco dei
+  consentiti: un cliente nuovo resta invisibile finché non lo si aggiunge. Ogni modifica a gruppi e
+  appartenenze è nel registro (`group.*`, `user.group`).
+- **Credenziali personali** (spente di default, Impostazioni → Credenziali personali): il tecnico
+  scrive utente, password e segreto OTP nel Launcher, mai nel portale. Il file locale è cifrato con
+  AES-256-GCM; i dati autenticati comprendono l'identificativo della cassaforte dell'utente, quindi
+  un file di un altro utente, o modificato, viene rifiutato. La chiave non è sul PC: il Launcher la
+  chiede a `/api/connector/personal/key` con il token Microsoft 365 dell'utente (stesso controllo
+  degli altri endpoint del Launcher: utente approvato e non bloccato), la usa per la sola
+  operazione e poi la azzera. Un utente bloccato non apre più il proprio file; le connessioni già
+  preparate nella cache offline restano solo in memoria e scadono come le altre. Il portale riceve dal Launcher solo
+  l'elenco (identificativo, nome utente, presenza dell'OTP); una credenziale eliminata nel portale
+  viene tolta dal file alla sincronizzazione successiva, come quelle di clienti che il tecnico non
+  vede più (cambio di gruppo); di una credenziale fuori dal gruppo il portale non rivela nemmeno il
+  nome. Un utente rimosso perde la chiave (se rientra riparte da un file nuovo); se cambia email in
+  Microsoft 365 la cassaforte lo segue, perché l'utente si riconosce dall'object ID. Il codice OTP
+  si calcola nel Launcher.
+  Non vale per gli accessi di emergenza (servono il biglietto e il token 365). Si salvano anche le
+  impostazioni del Launcher (registro HKCU e host SSH conosciuti), per ritrovarle su un PC nuovo.
+  Nel registro: `personal.key` (al massimo una voce ogni tanto per utente), `personal.sync`,
+  `personal.save`, `personal.rename`, `personal.companies`, `personal.remove`.
 - **Accessi di emergenza**: utenti locali, sempre admin, password + MFA TOTP, solo da reti interne: la
   rete si controlla alla password, ai passi MFA e a ogni richiesta della sessione (al massimo 4 ore).
   Cambio password o MFA chiudono le sessioni aperte (security stamp); i codici MFA errati contano per il
@@ -129,7 +158,7 @@ server (se la licenza lo consente), rotazione periodica, alert sugli accessi API
 | SAST multi-linguaggio e segreti | Semgrep 1.182 (regole C#, JavaScript, OWASP Top 10, segreti, Dockerfile, GitHub Actions) | 6 segnalazioni: 4 corrette (attesa sugli aggiornamenti Dependabot), 2 falsi positivi motivati nel codice → **0 aperte** |
 | Dipendenze | `dotnet list package --vulnerable` + Dependabot | Nessuna libreria vulnerabile |
 | DAST | OWASP ZAP 2.16.1, scansione attiva **con sessione da amministratore**, in modalità produzione | 1 difetto reale: il pulsante Esci non inviava il token antiforgery (logout in errore, nessun rischio CSRF perché la richiesta veniva rifiutata) → **corretto e coperto da test**. Altri avvisi analizzati: falsi positivi ("XSLT" dal testo "Microsoft 365") o comportamenti voluti (IP dei clienti mostrati ai tecnici autenticati) |
-| Test automatici | 166 test server, 143 Launcher | Includono: biglietti rubati/scaduti/riusati, token di altro tenant o senza scope, utenti in attesa o bloccati, asserzione del certificato, solo lettura verso Hudu, antiforgery, ruoli, autorizzazioni dell'accesso web (scadute, di altro utente, credenziali non proposte), versione minima del Launcher, firme del feed degli aggiornamenti (ECDSA e ML-DSA, anche con la seconda tolta), nomi di file non ammessi nel download |
+| Test automatici | 178 test server, 157 Launcher | Includono: credenziali personali (spente di default e bloccate se spente, ciclo portale → Launcher → portale, eliminazione e pulizia dagli asset, nessun nome di clienti fuori dal gruppo, file cifrato rifiutato con chiave o utente diversi o se modificato), visibilità dei clienti per gruppo (consentiti e negati, anche al riscatto e offline) e permessi di modifica, biglietti rubati/scaduti/riusati, token di altro tenant o senza scope, utenti in attesa o bloccati, asserzione del certificato, solo lettura verso Hudu, antiforgery, ruoli, autorizzazioni dell'accesso web (scadute, di altro utente, credenziali non proposte), versione minima del Launcher, firme del feed degli aggiornamenti (ECDSA e ML-DSA, anche con la seconda tolta), nomi di file non ammessi nel download |
 
 In CI (GitHub Actions) girano a ogni modifica, e ogni settimana anche senza modifiche:
 
@@ -157,10 +186,11 @@ fissate per hash del commit e Dependabot propone gli aggiornamenti dopo 7 giorni
 | Immagini Docker di compilazione ed esecuzione | Docker `/server` | Correzioni mensili di .NET e del sistema |
 | Azioni di GitHub | `/.github/workflows` | Fissate per hash |
 | Semgrep | pip `/.github/semgrep` | |
+| xterm.js del terminale (file copiati nel Launcher) | npm `/connector/terminal` | La pipeline controlla che i file coincidano con la versione di `package.json`; dopo l'aggiornamento `connector/terminal/check.sh --copy` |
 | SDK .NET (`global.json`), da cui viene anche il runtime incluso nel Launcher | dotnet-sdk `/`, `/server`, `/connector` | Correzioni mensili di .NET |
 
-Fuori da Dependabot: xterm.js (terminale) è incluso a mano nei file del Launcher e va aggiornato a
-mano; il runtime WebView2 sui PC dei tecnici si aggiorna con Edge.
+Fuori da Dependabot resta solo ciò che non è nel repository: il runtime WebView2 sui PC dei tecnici
+(si aggiorna con Edge), RustDesk e WinBox installati sui PC, il sistema operativo dell'host Docker.
 
 Correzioni di dicembre 2026 (1.5.11): .NET 11.0.1 nel portale, nelle immagini Docker e nel runtime
 del Launcher (avvisi di sicurezza .NET e ASP.NET Core del mese), `Microsoft.Bcl.Cryptography`
@@ -210,6 +240,13 @@ riguarda lo scambio di chiavi, non i certificati, che restano quelli attuali.
   un controllo contro gli errori, non contro un tecnico deciso sul proprio PC (che ha i diritti sul
   processo del Launcher). Le letture restano tutte nel registro (`ticket.redeem`, `web.login`).
 - Un codice MFA resta valido nella sua finestra di ~30 secondi.
+- **Credenziali personali**: proteggono dal furto del file (un infostealer che copia i Documenti
+  non ha la chiave), non da chi controlla la sessione del tecnico mentre è connesso: con il token
+  365 in uso potrebbe chiedere la chiave come farebbe il Launcher. Le richieste della chiave sono
+  nel registro e limitate nel numero. Il file non è legato al PC: segue i Documenti (anche in
+  OneDrive) e si apre ovunque il tecnico entri con il proprio account. Con due PC vale l'ultimo
+  salvataggio: una credenziale salvata su un PC va salvata anche sull'altro. Un file che non si
+  riesce a leggere non si cancella: si rinomina (`.non-leggibile-…`) e si riparte da uno vuoto.
 - Consigliato prima del go-live: **penetration test indipendente** sull'istanza pubblicata dietro il WAF.
 - Da tenere sotto controllo nel registro (meglio se inviato al SIEM): `ticket.reject`,
   `web.login.reject`, `launcher.outdated`, `ratelimit` e accessi da indirizzi insoliti.

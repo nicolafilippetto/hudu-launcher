@@ -114,6 +114,9 @@ public sealed class LayoutInfo(SettingsService settings, AppDbContext db)
     /// <summary>false = RustDesk spento: solo connessioni dirette, niente gateway.</summary>
     public bool RustDeskEnabled => settings.RustDesk.Enabled;
 
+    /// <summary>Credenziali personali dei tecnici attive.</summary>
+    public bool PersonalCredentials => settings.PersonalCredentialsEnabled;
+
     /// <summary>Richieste di accesso da approvare (mostrate agli amministratori).</summary>
     public int PendingUsers => db.PortalUsers.Count(u => u.Status == Data.PortalUserStatus.Pending);
 }

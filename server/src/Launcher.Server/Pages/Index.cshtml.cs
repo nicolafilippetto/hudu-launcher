@@ -2,6 +2,7 @@ using Launcher.Server.Audit;
 using Launcher.Server.Connections;
 using Launcher.Server.Data;
 using Launcher.Server.Inventory;
+using Launcher.Server.Security;
 using Launcher.Server.Settings;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -71,7 +72,8 @@ public sealed record BulkEditorViewModel(
     IReadOnlyList<ResolvedAsset> Assets,
     IReadOnlyList<CachedPassword>? Passwords,
     BulkForm Form,
-    IReadOnlyList<string> Errors);
+    IReadOnlyList<string> Errors,
+    IReadOnlyList<PersonalOption>? Personal = null);
 
 public sealed record EditorViewModel(
     ResolvedAsset Asset,
@@ -82,7 +84,8 @@ public sealed record EditorViewModel(
     IReadOnlyDictionary<string, string> RdpDefaults,
     IReadOnlyDictionary<string, string> WebDefaults,
     ExtraConnection? ConsoleRow,
-    (ConnectionProtocol Protocol, string Host, int Port, string? Url)? HuduConsole)
+    (ConnectionProtocol Protocol, string Host, int Port, string? Url)? HuduConsole,
+    IReadOnlyList<PersonalOption>? Personal = null)
 {
     public bool HasConsole => HuduConsole is not null || ConsoleRow is not null;
 }
@@ -119,8 +122,27 @@ public sealed record HomeViewModel(IReadOnlyList<ResolvedAsset> Favorites, IRead
 public sealed record SearchViewModel(string Query, IReadOnlyList<ResolvedAsset> Results, CachedCompany? ScopeCompany = null);
 
 public sealed class IndexModel(InventoryService inventory, AppDbContext db, AuditService audit, SettingsService settings, SyncService sync,
-    LauncherReleases releases, LauncherClients clients) : LauncherPageModel
+    LauncherReleases releases, LauncherClients clients, AccessService access) : LauncherPageModel
 {
+    private UserAccess? _access;
+
+    /// <summary>Accesso dell'utente corrente (gruppo e permessi), letto una volta per richiesta.</summary>
+    private async Task<UserAccess> AccessAsync(CancellationToken ct) => _access ??= await access.ForUserAsync(User, ct);
+
+    /// <summary>Il gruppo dell'utente non può modificare le connessioni.</summary>
+    private static ObjectResult EditDenied() => new(new ProblemDetails
+    {
+        Status = StatusCodes.Status403Forbidden,
+        Detail = "Il tuo gruppo non può modificare le connessioni: chiedi a un amministratore.",
+    })
+    { StatusCode = StatusCodes.Status403Forbidden };
+
+    /// <summary>Cliente, se esiste e l'utente lo vede.</summary>
+    private async Task<CachedCompany?> VisibleCompanyAsync(int? companyId, CancellationToken ct) =>
+        companyId is { } id && (await AccessAsync(ct)).CanSee(id)
+            ? await db.Companies.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id, ct)
+            : null;
+
     /// <summary>Valore dei menu per "nessuna" scelta esplicita (es. nessuna credenziale).</summary>
     public const string NoneValue = "none";
 
@@ -133,10 +155,10 @@ public sealed class IndexModel(InventoryService inventory, AppDbContext db, Audi
 
     public async Task OnGetAsync(int? c, string? q, bool hidden, CancellationToken ct)
     {
-        Companies = await inventory.GetCompaniesAsync(ct);
+        Companies = await inventory.GetCompaniesAsync(Email, ct);
         ShowHidden = hidden;
         CompanyId = c;
-        var scope = c is { } id ? await db.Companies.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id, ct) : null;
+        var scope = await VisibleCompanyAsync(c, ct);
         if (!string.IsNullOrWhiteSpace(q))
         {
             Search = await BuildSearchAsync(q, scope, ct);
@@ -161,7 +183,7 @@ public sealed class IndexModel(InventoryService inventory, AppDbContext db, Audi
 
     public async Task<IActionResult> OnGetSearchAsync(string? q, int? c, CancellationToken ct)
     {
-        var scope = c is { } id ? await db.Companies.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id, ct) : null;
+        var scope = await VisibleCompanyAsync(c, ct);
         if (string.IsNullOrWhiteSpace(q))
         {
             if (scope is not null)
@@ -181,6 +203,11 @@ public sealed class IndexModel(InventoryService inventory, AppDbContext db, Audi
 
     public async Task<IActionResult> OnGetEditorAsync(int assetId, CancellationToken ct)
     {
+        if (!(await AccessAsync(ct)).CanEditConnections)
+        {
+            return EditDenied();
+        }
+
         var model = await BuildEditorAsync(assetId, [], ct);
         return model is null ? NotFound() : Partial("_AssetEditor", model);
     }
@@ -194,7 +221,13 @@ public sealed class IndexModel(InventoryService inventory, AppDbContext db, Audi
 
     public async Task<IActionResult> OnPostSaveAssetAsync([FromForm] AssetForm form, CancellationToken ct)
     {
-        var asset = await db.Assets.AsNoTracking().FirstOrDefaultAsync(a => a.Id == form.AssetId, ct);
+        var userAccess = await AccessAsync(ct);
+        if (!userAccess.CanEditConnections)
+        {
+            return EditDenied();
+        }
+
+        var asset = await userAccess.Visible(db.Assets.AsNoTracking()).FirstOrDefaultAsync(a => a.Id == form.AssetId, ct);
         if (asset is null)
         {
             return NotFound();
@@ -205,6 +238,8 @@ public sealed class IndexModel(InventoryService inventory, AppDbContext db, Audi
         var companyPasswords = (await inventory.GetLinkedPasswordsAsync(asset, ct)).Select(p => p.Id)
             .Concat(await db.AssetSettings.AsNoTracking().Where(s => s.AssetId == asset.Id && s.PasswordId != null).Select(s => s.PasswordId!.Value).ToListAsync(ct))
             .Concat(await db.ExtraConnections.AsNoTracking().Where(e => e.AssetId == asset.Id && e.PasswordId != null).Select(e => e.PasswordId!.Value).ToListAsync(ct))
+            // Credenziali personali previste per il cliente: salvate come ID negativi.
+            .Concat((await inventory.GetPersonalOptionsAsync(asset.CompanyId, Email, ct)).Select(o => PersonalCredentialRef.ToPasswordId(o.Id)))
             .Distinct()
             .ToList();
         var errors = new List<string>();
@@ -406,6 +441,11 @@ public sealed class IndexModel(InventoryService inventory, AppDbContext db, Audi
 
     public async Task<IActionResult> OnGetBulkEditorAsync(string? ids, CancellationToken ct)
     {
+        if (!(await AccessAsync(ct)).CanEditConnections)
+        {
+            return EditDenied();
+        }
+
         var model = await BuildBulkEditorAsync(new BulkForm { AssetIds = ids }, [], ct);
         return model is null ? NotFound() : Partial("_BulkEditor", model);
     }
@@ -413,8 +453,14 @@ public sealed class IndexModel(InventoryService inventory, AppDbContext db, Audi
     /// <summary>Stessa modifica su più asset: gateway, credenziale, protocollo, visibilità.</summary>
     public async Task<IActionResult> OnPostBulkAsync([FromForm] BulkForm form, CancellationToken ct)
     {
+        var userAccess = await AccessAsync(ct);
+        if (!userAccess.CanEditConnections)
+        {
+            return EditDenied();
+        }
+
         var ids = ParseIds(form.AssetIds);
-        var assets = await db.Assets.AsNoTracking().Where(a => ids.Contains(a.Id)).ToListAsync(ct);
+        var assets = await userAccess.Visible(db.Assets.AsNoTracking()).Where(a => ids.Contains(a.Id)).ToListAsync(ct);
         if (assets.Count == 0)
         {
             return NotFound();
@@ -465,8 +511,9 @@ public sealed class IndexModel(InventoryService inventory, AppDbContext db, Audi
             {
                 // In blocco solo una password collegata in Hudu a tutti gli asset scelti.
                 var companyPasswords = await LinkedToAllAsync(assets, ct);
-                passwordId = ParsePassword(passwordMode, companyPasswords.Select(p => p.Id).ToList(), errors);
-                changes.Add("credenziale #" + passwordId);
+                var personalIds = (await inventory.GetPersonalOptionsAsync(assets[0].CompanyId, Email, ct)).Select(o => PersonalCredentialRef.ToPasswordId(o.Id));
+                passwordId = ParsePassword(passwordMode, companyPasswords.Select(p => p.Id).Concat(personalIds).ToList(), errors);
+                changes.Add(CredentialRef(passwordId));
             }
         }
 
@@ -567,7 +614,8 @@ public sealed class IndexModel(InventoryService inventory, AppDbContext db, Audi
 
         var companies = assets.Select(a => a.Asset.CompanyId).Distinct().ToList();
         var passwords = companies.Count == 1 ? await LinkedToAllAsync(assets.Select(a => a.Asset).ToList(), ct) : null;
-        return new BulkEditorViewModel(assets, passwords, form, errors);
+        var personal = companies.Count == 1 ? await inventory.GetPersonalOptionsAsync(companies[0], Email, ct) : null;
+        return new BulkEditorViewModel(assets, passwords, form, errors, personal);
     }
 
     /// <summary>Password collegate in Hudu a ognuno degli asset (stesso cliente).</summary>
@@ -593,6 +641,11 @@ public sealed class IndexModel(InventoryService inventory, AppDbContext db, Audi
     /// <summary>Rilegge da Hudu solo questo cliente (al massimo una volta al minuto).</summary>
     public async Task<IActionResult> OnPostRefreshCompanyAsync(int companyId, CancellationToken ct)
     {
+        if (await VisibleCompanyAsync(companyId, ct) is null)
+        {
+            return NotFound();
+        }
+
         var result = await sync.RefreshCompanyAsync(companyId, Email, ct);
         if (result.Success)
         {
@@ -608,10 +661,16 @@ public sealed class IndexModel(InventoryService inventory, AppDbContext db, Audi
 
     public async Task<IActionResult> OnPostCompanyGatewayAsync(int companyId, string? gateway, bool noRustDesk, CancellationToken ct)
     {
-        var company = await db.Companies.AsNoTracking().FirstOrDefaultAsync(c => c.Id == companyId, ct);
+        var company = await VisibleCompanyAsync(companyId, ct);
         if (company is null)
         {
             return NotFound();
+        }
+
+        if (!(await AccessAsync(ct)).CanEditConnections)
+        {
+            FlashError = "Il tuo gruppo non può modificare le connessioni.";
+            return RedirectToPage(new { c = companyId });
         }
 
         var errors = new List<string>();
@@ -659,7 +718,7 @@ public sealed class IndexModel(InventoryService inventory, AppDbContext db, Audi
         await inventory.GetFavoritesAsync(Email, ct),
         await inventory.GetRecentAsync(Email, 8, ct),
         await db.SyncStates.AsNoTracking().FirstOrDefaultAsync(s => s.Id == 1, ct),
-        await db.Companies.CountAsync(ct),
+        await (await AccessAsync(ct)).Visible(db.Companies).CountAsync(ct),
         releases.Bundle is { } bundle ? LauncherStatus.Of(await clients.FindAsync(Email, ct), bundle.Version, settings.LauncherMinVersion) : null);
 
     private async Task<EditorViewModel?> BuildEditorAsync(int assetId, IReadOnlyList<string> errors, CancellationToken ct)
@@ -683,7 +742,7 @@ public sealed class IndexModel(InventoryService inventory, AppDbContext db, Audi
             .Concat((await inventory.GetCompanyPasswordsAsync(resolved.Asset.CompanyId, ct)).Where(p => chosen.Contains(p.Id) && linked.All(l => l.Id != p.Id)))
             .ToList();
         return new EditorViewModel(resolved, passwords, extras, guessed, errors, settings.RdpDefaults, settings.WebDefaults,
-            consoleRow, ConnectionResolver.HuduConsole(resolved.Asset));
+            consoleRow, ConnectionResolver.HuduConsole(resolved.Asset), await inventory.GetPersonalOptionsAsync(resolved.Asset.CompanyId, Email, ct));
     }
 
     /// <summary>
@@ -803,7 +862,7 @@ public sealed class IndexModel(InventoryService inventory, AppDbContext db, Audi
     /// <summary>Connessione per il registro: nome, protocollo, indirizzo e credenziale.</summary>
     private static string Describe(ParsedExtra extra) =>
         $"{extra.Label} ({extra.Protocol?.ToString() ?? "come in Hudu"} {extra.Url ?? (extra.Host ?? "IP della principale") + (extra.Port is { } p ? ":" + p : "")}"
-        + (extra.PasswordId is { } id ? $", credenziale #{id}" : "")
+        + (extra.PasswordId is not null ? ", " + CredentialRef(extra.PasswordId) : "")
         + (extra.NoGateway ? ", senza gateway" : extra.Gateway is { } g ? $", gateway {g}" : "") + ")";
 
     /// <summary>Service name o SID: obbligatorio per Oracle, ignorato per gli altri protocolli.</summary>
@@ -938,6 +997,10 @@ public sealed class IndexModel(InventoryService inventory, AppDbContext db, Audi
         return id;
     }
 
+    /// <summary>Credenziale per il registro: le personali hanno ID negativi.</summary>
+    private static string CredentialRef(int? passwordId) =>
+        PersonalCredentialRef.FromPasswordId(passwordId) is { } personal ? $"credenziale personale #{personal}" : $"credenziale #{passwordId}";
+
     private static string Summarize(ConnectionProtocol? protocol, string? host, int? port, int? passwordId, string? gateway, bool hidden, int extras)
     {
         var parts = new List<string>();
@@ -958,7 +1021,7 @@ public sealed class IndexModel(InventoryService inventory, AppDbContext db, Audi
 
         if (passwordId is not null)
         {
-            parts.Add("credenziale #" + passwordId);
+            parts.Add(CredentialRef(passwordId));
         }
 
         if (gateway is not null)

@@ -1,5 +1,7 @@
 @inject LayoutInfo Info
+@inject Launcher.Server.Security.AccessService AccessService
 @{
+    var canEdit = User.Identity?.IsAuthenticated == true && (await AccessService.ForUserAsync(User)).CanEditConnections;
     var title = ViewData["Title"] as string;
     var query = ViewData["Query"] as string;
     var bodyClass = ViewData["BodyClass"] as string;
@@ -21,7 +23,7 @@
     <script src="~/js/theme.js" asp-append-version="true"></script>
     <script src="~/js/site.js" asp-append-version="true" defer></script>
 </head>
-<body class="@bodyClass" data-offline-max="@Info.OfflineMaxAssets" data-offline-minutes="@Info.OfflineMinutes" data-rustdesk="@(Info.RustDeskEnabled ? "on" : "off")">
+<body class="@bodyClass" data-offline-max="@Info.OfflineMaxAssets" data-offline-minutes="@Info.OfflineMinutes" data-rustdesk="@(Info.RustDeskEnabled ? "on" : "off")" data-can-edit="@(canEdit ? "on" : "off")">
     <partial name="_Icons" />
     <header class="topbar">
         <a class="brand" href="/">
@@ -57,6 +59,12 @@
                     {
                         <span class="badge">@pendingUsers</span>
                     }
+                </a>
+            }
+            @if (Info.PersonalCredentials)
+            {
+                <a class="btn btn-ghost" href="/credenziali" title="Credenziali personali: le tue utenze dei clienti, salvate solo nel tuo Launcher">
+                    <svg><use href="#i-key" /></svg><span class="hide-sm">Credenziali</span>
                 </a>
             }
             <a class="btn btn-ghost" href="/Launcher" title="Hudu Launcher per Windows: download e versione installata">

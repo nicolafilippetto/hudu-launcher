@@ -75,7 +75,7 @@ public sealed class BrowserSessionView : ISessionView
         {
             // Una credenziale: un clic. Più credenziali: si sceglie dall'elenco (nome e utente, mai la password).
             var login = _candidates.Count == 1
-                ? new SessionCommand("\uE8D7", "Accesso", $"Compila l'accesso con {_candidates[0].Label} (da Hudu)", () => _ = FillLoginAsync(_candidates[0]))
+                ? new SessionCommand("\uE8D7", "Accesso", $"Compila l'accesso con {_candidates[0].Label} ({(_candidates[0].PersonalId is null ? "da Hudu" : "credenziale personale")})", () => _ = FillLoginAsync(_candidates[0]))
                 {
                     CanExecute = () => Core is not null && !_filling,
                 }

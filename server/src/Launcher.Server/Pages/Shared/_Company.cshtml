@@ -1,6 +1,8 @@
 @inject Launcher.Server.Pages.LayoutInfo Info
 @model CompanyView
+@inject Launcher.Server.Security.AccessService AccessService
 @{
+    var access = await AccessService.ForUserAsync(User);
     var attention = Model.Groups.SelectMany(g => g).Count(a => a.NeedsAttention);
     // Come il modello della pagina: "true" in qualunque maiuscolo/minuscolo.
     var showHidden = bool.TryParse(Context.Request.Query["hidden"], out var hiddenQuery) && hiddenQuery;
@@ -14,7 +16,7 @@
             {
                 <span class="chip chip-warn"><svg><use href="#i-alert" /></svg>@attention da sistemare</span>
             }
-            @if (Model.Company.HuduUrl is not null)
+            @if (Model.Company.HuduUrl is not null && access.CanOpenInHudu)
             {
                 <a class="link-subtle" href="@Model.Company.HuduUrl" target="_blank" rel="noopener noreferrer">Apri in Hudu <svg><use href="#i-external" /></svg></a>
             }
@@ -30,7 +32,30 @@
         </div>
     </div>
 
-    @if (Info.RustDeskEnabled)
+    @if (Info.RustDeskEnabled && !access.CanEditConnections)
+    {
+        <div class="gateway-box">
+            <div class="gateway-summary">
+                <svg><use href="#i-plug" /></svg>
+                <span>
+                    Gateway RustDesk:
+                    @if (Model.NoRustDesk)
+                    {
+                        <strong>nessuno</strong> <span class="muted small">(solo connessioni dirette)</span>
+                    }
+                    else if (Model.GatewayPeerId is null)
+                    {
+                        <strong class="text-warn">non impostato</strong>
+                    }
+                    else
+                    {
+                        <strong>@Model.GatewayPeerId</strong> <span class="muted small">(@Model.GatewaySource)</span>
+                    }
+                </span>
+            </div>
+        </div>
+    }
+    else if (Info.RustDeskEnabled)
     {
     <details class="gateway-box">
         <summary>

@@ -73,6 +73,16 @@ Ogni connessione, e ogni credenziale consegnata, finisce nel registro accessi de
   tempo limitato, utilizzabili anche senza internet.
 - **Accesso con Microsoft 365** (Entra ID) con approvazione dei nuovi utenti nel portale, credenziale
   dell'app con certificato e accessi di emergenza locali con MFA.
+- **Gruppi di tecnici** come in Hudu: ogni gruppo vede i clienti di un elenco dei *consentiti* (solo
+  quelli) o dei *negati* (tutti tranne quelli), e può avere o no la modifica delle connessioni e i
+  collegamenti "Apri in Hudu". Il controllo è nel portale e vale anche per il Launcher. Utenti con
+  ricerca, filtri e modifiche multiple; all'approvazione si sceglie il gruppo.
+- **Credenziali personali** (facoltative, spente di default): per gli apparati dove ogni tecnico
+  entra con il proprio utente (es. "Cliente - Domain Admin"). Il portale conosce solo nome, clienti
+  e nome utente; password e segreto OTP si scrivono nel Launcher e restano cifrati sul PC del
+  tecnico, nei Documenti, insieme a un backup delle impostazioni del Launcher. Si scelgono
+  nell'editor come le password di Hudu; il portale propone quelle già create dai colleghi, mostra
+  l'ultima sincronizzazione e ha una panoramica per gli amministratori (uso, rinomina, eliminazione).
 - **Launcher distribuito dal portale**: MSI per utente (anche per Intune) incluso nell'immagine Docker,
   aggiornamenti automatici firmati, versione e ultimo uso per utente, versione minima obbligatoria.
 - **Avvio rapido**: in background il Launcher tiene pronto l'accesso Microsoft 365 e, poco dopo
@@ -89,6 +99,9 @@ Ogni connessione, e ogni credenziale consegnata, finisce nel registro accessi de
   quella scelta, al clic su Accesso) e non si possono copiare né dal portale né dal Launcher.
 - Ogni nuovo utente Microsoft 365 va approvato da un amministratore; gli utenti sono riconosciuti
   dall'object ID di Entra, non dall'email, e bloccarli toglie l'accesso entro un minuto.
+- Le credenziali personali sono cifrate sul PC del tecnico (AES-256-GCM) con una chiave che il
+  portale consegna solo al Launcher dello stesso utente, con un token Microsoft 365 valido: il file
+  copiato da solo non si apre, e al portale non arriva nessuna password.
 - Link monouso da 256 bit, legati all'utente e validi 30 secondi; il Launcher deve presentare anche
   un token Microsoft 365 dello stesso utente.
 - Content Security Policy rigorosa, protezione CSRF, limiti per IP, blocco degli account, container

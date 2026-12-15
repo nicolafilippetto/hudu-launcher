@@ -1,8 +1,12 @@
 @model ResolvedAsset
+@inject Launcher.Server.Security.AccessService AccessService
 @{
+    var access = await AccessService.ForUserAsync(User);
     var showCompany = ViewData["ShowCompany"] is true;
     var primary = Model.Primary;
     var others = Model.Connections.Where(c => c.Key != ConnectionResolver.PrimaryKey).ToList();
+    // Credenziali personali scelte sulle connessioni ma non ancora salvate da questo tecnico: un invito, non un errore.
+    var missingPersonal = Model.Connections.Where(c => c.PersonalMissing).GroupBy(c => c.PersonalCredentialId).Select(g => g.First()).ToList();
     var issues = Model.Connections.SelectMany(c => c.Issues.Select(i => c.Key == ConnectionResolver.PrimaryKey ? i : $"{c.Label}: {i}")).Distinct().ToList();
 }
 <article class="asset @(Model.Hidden ? "is-hidden" : "") @(issues.Count > 0 ? "has-issues" : "")" data-asset-id="@Model.Asset.Id">
@@ -53,13 +57,27 @@
         {
             <div class="asset-note">@Model.Setting.Note</div>
         }
-        @if (issues.Count > 0)
+        @if (issues.Count > 0 && access.CanEditConnections)
         {
             <button type="button" class="issues" data-edit="@Model.Asset.Id" title="Sistema">
                 <svg><use href="#i-alert" /></svg>
                 <span>@string.Join(" · ", issues)</span>
                 <span class="issues-fix">Sistema</span>
             </button>
+        }
+        else if (issues.Count > 0)
+        {
+            <div class="issues" title="Da sistemare: chiedi a chi può modificare le connessioni">
+                <svg><use href="#i-alert" /></svg>
+                <span>@string.Join(" · ", issues)</span>
+            </div>
+        }
+        @foreach (var c in missingPersonal)
+        {
+            <a class="personal-hint" href="/credenziali#pc-@c.PersonalCredentialId" title="La password resta solo nel tuo Launcher, cifrata">
+                <svg><use href="#i-key" /></svg>
+                <span>Salva la tua credenziale personale <strong>@c.PasswordName</strong> per l'accesso automatico</span>
+            </a>
         }
     </div>
 
@@ -92,10 +110,13 @@
             <button type="button" class="btn btn-ghost btn-icon star @(Model.IsFavorite ? "on" : "")" data-favorite="@Model.Asset.Id" title="Preferito" aria-pressed="@(Model.IsFavorite ? "true" : "false")">
                 <svg><use href="#i-star" /></svg>
             </button>
-            <button type="button" class="btn btn-ghost btn-icon" data-edit="@Model.Asset.Id" title="Modifica connessioni">
-                <svg><use href="#i-pencil" /></svg>
-            </button>
-            @if (Model.Asset.HuduUrl is not null)
+            @if (access.CanEditConnections)
+            {
+                <button type="button" class="btn btn-ghost btn-icon" data-edit="@Model.Asset.Id" title="Modifica connessioni">
+                    <svg><use href="#i-pencil" /></svg>
+                </button>
+            }
+            @if (Model.Asset.HuduUrl is not null && access.CanOpenInHudu)
             {
                 <a class="btn btn-ghost btn-icon" href="@Model.Asset.HuduUrl" target="_blank" rel="noopener noreferrer" title="Apri in Hudu">
                     <svg><use href="#i-external" /></svg>

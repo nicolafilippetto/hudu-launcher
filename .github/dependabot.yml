@@ -65,6 +65,19 @@ updates:
       - dependency-name: "*"
         update-types: ["version-update:semver-major"]
 
+  # xterm.js del terminale SSH: i file sono copiati nel Launcher (Assets/terminal), la versione è in
+  # connector/terminal/package.json. Dopo l'aggiornamento il controllo "Librerie vulnerabili" di
+  # security.yml fallisce finché non si eseguono connector/terminal/check.sh --copy e un commit.
+  - package-ecosystem: npm
+    directory: /connector/terminal
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      xterm:
+        patterns: ["@xterm/*"]
+
   # Semgrep dell'analisi statica (security.yml).
   - package-ecosystem: pip
     directory: /.github/semgrep

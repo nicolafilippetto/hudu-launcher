@@ -8,7 +8,7 @@ namespace Launcher.Connector.Sessions;
 /// Dal biglietto alla sessione: accesso 365, riscatto sul portale, tunnel RustDesk e apertura
 /// della scheda giusta (RDP, SSH, Telnet o web). Gestisce anche la cache d'emergenza offline.
 /// </summary>
-public sealed class ConnectionWorkflow(RustDeskTunnels tunnels, EntraAuth auth, OfflineCache offline)
+public sealed partial class ConnectionWorkflow(RustDeskTunnels tunnels, EntraAuth auth, OfflineCache offline)
 {
     private static readonly HttpClient Http = CreateHttp();
     private readonly KnownHosts _knownHosts = new(ConnectorSettings.KnownHostsFile);
@@ -114,6 +114,7 @@ public sealed class ConnectionWorkflow(RustDeskTunnels tunnels, EntraAuth auth, 
             tab.Progress.Step(ConnectStep.Redeem);
             var info = await portal.RedeemAsync(request.Ticket, token, ct);
             Log.Info($"Biglietto riscattato: accesso 365 {signIn} ms, portale {watch.ElapsedMilliseconds - signIn} ms");
+            info = (await ResolvePersonalAsync([info], portal, token, ct))[0];
             await StartSessionAsync(info, tab, ct, WebLoginSource(info, portal, request.LocalAuth, window));
         }
         catch (OperationCanceledException)
@@ -163,7 +164,9 @@ public sealed class ConnectionWorkflow(RustDeskTunnels tunnels, EntraAuth auth, 
     {
         var (portal, token) = await SignInAsync(request, window, confirmPortal, _ => { }, ct);
         var bundle = await portal.RedeemOfflineAsync(request.Ticket, token, ct);
-        offline.Replace(bundle.Connections, TimeSpan.FromSeconds(Math.Clamp(bundle.ValidSeconds, 60, 8 * 3600)));
+        // Le credenziali personali si prendono ora dalla cassaforte: senza rete la chiave non si potrebbe chiedere.
+        // Come il resto della cache, restano solo in memoria.
+        offline.Replace(await ResolvePersonalAsync(bundle.Connections, portal, token, ct), TimeSpan.FromSeconds(Math.Clamp(bundle.ValidSeconds, 60, 8 * 3600)));
         Log.Info($"Cache offline preparata: {bundle.Connections.Count} connessioni per {bundle.ValidSeconds / 60} minuti");
         return (offline.Items.Count, offline.ExpiresAt ?? DateTimeOffset.UtcNow);
     }
@@ -239,6 +242,12 @@ public sealed class ConnectionWorkflow(RustDeskTunnels tunnels, EntraAuth auth, 
 
         return async (credentialId, ct) =>
         {
+            if (credentialId < 0)
+            {
+                // Credenziale personale: dalla cassaforte di questo PC, mai dal portale.
+                return await PersonalWebLoginAsync(portal, -credentialId, window, ct);
+            }
+
             string? token = null;
             if (!localAuth)
             {

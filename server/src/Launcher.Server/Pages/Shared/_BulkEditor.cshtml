@@ -77,6 +77,7 @@
                         {
                             <option value="@p.Id" selected="@(form.PasswordId == p.Id.ToString(System.Globalization.CultureInfo.InvariantCulture))">@(string.IsNullOrWhiteSpace(p.Username) ? p.Name : $"{p.Name} — {p.Username}")</option>
                         }
+                        <partial name="_PersonalOptions" model="(Model.Personal, int.TryParse(form.PasswordId, out var chosenPassword) ? chosenPassword : (int?)null)" />
                     </select>
                 }
             </label>

@@ -46,6 +46,8 @@ public partial class MainWindow : Window
         UpdateStatus();
         Closing += OnClosing;
         _workflow.Offline.Changed += () => Dispatcher.BeginInvoke(RenderOffline);
+        _workflow.PersonalChanged += () => Dispatcher.BeginInvoke(RenderPersonal);
+        RenderPersonal();
         _workflow.UpdateRequired += () => Dispatcher.BeginInvoke(() => _ = CheckForUpdatesAsync(required: true));
         _offlineTimer.Tick += (_, _) =>
         {
@@ -56,6 +58,11 @@ public partial class MainWindow : Window
         _maintenance.Tick += (_, _) =>
         {
             _ = _workflow.WarmUpAsync(Handle, periodic: true);
+            if (DateTimeOffset.UtcNow - _lastPersonalSync >= PersonalSyncInterval)
+            {
+                _ = SyncPersonalInBackgroundAsync();
+            }
+
             if (DateTimeOffset.UtcNow - _lastUpdateCheck >= UpdateCheckInterval)
             {
                 _ = CheckForUpdatesAsync(required: false);
@@ -72,7 +79,7 @@ public partial class MainWindow : Window
     {
         _tray = new TrayIcon(BringToFront, ExitFromTray);
         _ = CheckForUpdatesAsync(required: false);
-        _ = _workflow.WarmUpAsync(Handle);
+        _ = WarmUpThenSyncAsync();
         _workflow.CleanupStaleEntries();
         // Dopo l'avvio, a Launcher inattivo: WebView2, Desktop remoto e SSH caricati e rilasciati, senza finestre.
         _ = Prewarm.RunAsync(Handle, () => !_exiting && Tabs.Items.Count == 0);
@@ -200,7 +207,10 @@ public partial class MainWindow : Window
 
     public IntPtr Handle => new WindowInteropHelper(this).EnsureHandle();
 
-    /// <summary>Apre una nuova scheda per il biglietto ricevuto dal browser (o prepara la cache offline).</summary>
+    /// <summary>
+    /// Apre una nuova scheda per il biglietto ricevuto dal browser (o prepara la cache offline, salva una
+    /// credenziale personale, sincronizza le credenziali personali).
+    /// </summary>
     public void Open(LaunchRequest request)
     {
         if (_exiting)
@@ -209,10 +219,23 @@ public partial class MainWindow : Window
             return;
         }
 
+        if (request.Action == LaunchAction.Sync)
+        {
+            // Dal pulsante "Sincronizza ora" del portale: nessuna finestra se va tutto bene.
+            _ = SyncPersonalFromPortalAsync(request);
+            return;
+        }
+
         BringToFront();
         if (request.Offline)
         {
             _ = PrepareOfflineAsync(request);
+            return;
+        }
+
+        if (request.Action == LaunchAction.Credential)
+        {
+            _ = SavePersonalAsync(request);
             return;
         }
 
@@ -426,6 +449,115 @@ public partial class MainWindow : Window
         {
             _updating = false;
             UpdateButton.IsEnabled = true;
+        }
+    }
+
+    // ------------------------------------------------------------------ credenziali personali
+
+    private DateTimeOffset _lastPersonalSync = DateTimeOffset.MinValue;
+
+    /// <summary>Le credenziali personali si risincronizzano da sole ogni tanto (eliminazioni e nomi dal portale).</summary>
+    private static readonly TimeSpan PersonalSyncInterval = TimeSpan.FromHours(4);
+
+    /// <summary>All'avvio: prima l'accesso 365 silenzioso, poi (se c'è la cassaforte) la sincronizzazione.</summary>
+    private async Task WarmUpThenSyncAsync()
+    {
+        await _workflow.WarmUpAsync(Handle);
+        await SyncPersonalInBackgroundAsync();
+    }
+
+    private async Task SyncPersonalInBackgroundAsync()
+    {
+        _lastPersonalSync = DateTimeOffset.UtcNow;
+        try
+        {
+            await _workflow.SyncPersonalAsync(null, Handle, ConfirmPortal, CancellationToken.None);
+        }
+        catch (Exception ex) when (ex is PortalException or VaultException or IOException or UnauthorizedAccessException or System.Net.Http.HttpRequestException)
+        {
+            Log.Info("Credenziali personali non sincronizzate: " + ex.Message);
+        }
+
+        RenderPersonal();
+    }
+
+    private async Task SyncPersonalFromPortalAsync(LaunchRequest request)
+    {
+        SetStatus("Sincronizzazione delle credenziali personali…");
+        _lastPersonalSync = DateTimeOffset.UtcNow;
+        try
+        {
+            var outcome = await _workflow.SyncPersonalAsync(request, Handle, ConfirmPortal, CancellationToken.None);
+            if (outcome is { Removed: > 0 } or { RestoredSettings: > 0 })
+            {
+                Dialogs.Show(this, "Credenziali personali sincronizzate",
+                    $"{outcome.Count} credenziali in questo PC."
+                    + (outcome.Removed > 0 ? $"\n{outcome.Removed} cancellate perché eliminate dal portale." : "")
+                    + (outcome.RestoredSettings > 0 ? $"\n{outcome.RestoredSettings} preferenze del Launcher ripristinate dalla copia nella cassaforte." : ""));
+            }
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            Log.Error("Credenziali personali non sincronizzate", ex);
+            BringToFront();
+            Dialogs.Show(this, "Credenziali personali non sincronizzate", ex.Message, DialogKind.Warning);
+        }
+        finally
+        {
+            UpdateStatus();
+            RenderPersonal();
+        }
+    }
+
+    private async Task SavePersonalAsync(LaunchRequest request)
+    {
+        SetStatus("Credenziale personale…");
+        try
+        {
+            if (await _workflow.SavePersonalAsync(request, this, Handle, ConfirmPortal, CancellationToken.None) is { } name)
+            {
+                Dialogs.Show(this, "Credenziale personale salvata",
+                    $"\"{name}\" è salvata in questo PC, cifrata. Le connessioni che la usano la inseriscono da sole.\n\n" +
+                    "Per cambiarla o eliminarla usa la pagina Credenziali del portale.");
+            }
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            Log.Error("Credenziale personale non salvata", ex);
+            Dialogs.Show(this, "Credenziale personale non salvata", ex.Message, DialogKind.Warning);
+        }
+        finally
+        {
+            UpdateStatus();
+            RenderPersonal();
+        }
+    }
+
+    /// <summary>Barra in basso: quante credenziali personali ci sono e quando si sono sincronizzate.</summary>
+    private void RenderPersonal()
+    {
+        var (count, lastSync) = ConnectorSettings.PersonalStatus;
+        PersonalButton.Visibility = ConnectionWorkflow.UsesPersonal ? Visibility.Visible : Visibility.Collapsed;
+        PersonalButtonText.Text = $"Credenziali ({count})";
+        PersonalSyncText.Text = lastSync is { } at ? "· " + FormatSync(at) : "· mai sincronizzate";
+    }
+
+    private static string FormatSync(DateTimeOffset at)
+    {
+        var local = at.ToLocalTime();
+        return local.Date == DateTime.Today ? $"sinc. {local:HH:mm}" : $"sinc. {local:dd/MM HH:mm}";
+    }
+
+    private void OnPersonalClick(object sender, RoutedEventArgs e)
+    {
+        var (count, lastSync) = ConnectorSettings.PersonalStatus;
+        var message = $"{count} credenziali personali salvate in questo PC, cifrate nei Documenti (Hudu Launcher).\n" +
+                      $"Ultima sincronizzazione con il portale: {(lastSync is { } at ? at.ToLocalTime().ToString("dd/MM/yyyy HH:mm", System.Globalization.CultureInfo.CurrentCulture) : "mai")}.\n\n" +
+                      "Si gestiscono dal portale, nella pagina Credenziali: da lì si aggiungono, si cambiano, si eliminano e si forza la sincronizzazione.";
+        if (Dialogs.Confirm(this, "Credenziali personali", message, "Apri nel portale", "Chiudi", DialogKind.Info)
+            && PortalClient.TryNormalizePortalUrl(ConnectorSettings.PortalUrl) is { } portal)
+        {
+            Process.Start(new ProcessStartInfo(new Uri(portal, "credenziali").ToString()) { UseShellExecute = true })?.Dispose();
         }
     }
 

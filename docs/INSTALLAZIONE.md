@@ -24,7 +24,9 @@ i valori da inserire e i problemi frequenti, è in **[ENTRA.md](ENTRA.md)**. In 
 
 **Chi entra lo decide anche il portale.** Al primo accesso con Microsoft 365 l'utente resta *in
 attesa* (nessun accesso) finché un amministratore non lo approva in **Amministrazione → Utenti**,
-come tecnico o come amministratore. Gli utenti sono riconosciuti dal loro *object ID* Entra, non
+come amministratore oppure come tecnico in un **gruppo** (Amministrazione → Gruppi), che decide
+quali clienti vede e cosa può fare. Il gruppo *Default* (elenco dei negati vuoto: tutti i clienti)
+è quello proposto all'inizio, e dopo l'aggiornamento contiene tutti i tecnici già approvati. Gli utenti sono riconosciuti dal loro *object ID* Entra, non
 dall'email; bloccarli o rimuoverli toglie l'accesso al portale e al Launcher entro un minuto. Così
 un errore di configurazione in Entra (ad esempio l'assegnazione obbligatoria dimenticata) non apre
 il portale a tutto il tenant.
@@ -248,6 +250,18 @@ leggono più (vanno reinseriti dalla sezione admin).
      tasti di Windows al computer remoto, desktop adattato alla scheda. Ogni asset (matita →
      *Opzioni Desktop remoto*) può cambiarli, ad esempio sessione /admin o WebAuthn.
    - *Terminale SSH e Telnet*: regole di colore `colore espressione`, una per riga.
+   - *Credenziali personali* (spente di default): accenderle se alcuni apparati vanno usati con
+     l'utente di ciascun tecnico invece che con una password di Hudu. Serve il **Launcher 1.6.0** o
+     successivo: con un Launcher più vecchio la connessione parte senza credenziale e il portale
+     lo avvisa. Si possono modificare i **nomi suggeriti** (uno per riga, es. *Domain Admin*,
+     *Firewall*). I tecnici creano e salvano le loro credenziali dalla pagina **Credenziali** del
+     portale: con un solo cliente il nome diventa "CLIENTE - Nome", con più clienti si sceglie un
+     nome comune che i colleghi ritrovano già proposto. Password e codice OTP si scrivono nel
+     Launcher e finiscono nel file `Documenti\Hudu Launcher\credenziali-personali.hlvault`, che
+     contiene anche il backup delle impostazioni del Launcher (ripristinate su un PC nuovo alla
+     prima sincronizzazione). **Amministrazione → Credenziali personali** mostra chi le ha salvate
+     e dove sono usate, e permette di rinominarle, cambiare i clienti o eliminarle per tutti.
+     Una credenziale che nessuno ha più salvato si toglie da sola dopo un giorno, anche dagli asset.
 4. **Stato e sincronizzazione → Sincronizza ora**
 5. **Layout Hudu**: abilitare i layout collegabili (es. Virtual Machines, Physical Server,
    Firewalls, Switches) e verificare i campi proposti. Per avere il gateway RustDesk letto da Hudu,
@@ -267,7 +281,7 @@ leggono più (vanno reinseriti dalla sezione admin).
    nell'editor si può scegliere di usare l'IP. Senza FQDN nell'IPAM si usa l'IP.
 6. **Accessi di emergenza**: crearne almeno un secondo (password robusta + app di autenticazione).
 7. Entrare con **Accedi con Microsoft 365**: la richiesta finisce in attesa. Con l'accesso di
-   emergenza approvarla in **Utenti → Come admin**; da quel momento l'accesso locale serve solo per
+   emergenza approvarla in **Utenti → Approva… → Amministratore**; da quel momento l'accesso locale serve solo per
    le emergenze. I colleghi che entrano dopo si approvano allo stesso modo (il pulsante Admin mostra
    quante richieste sono in attesa).
 

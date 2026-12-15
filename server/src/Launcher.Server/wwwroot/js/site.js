@@ -193,6 +193,7 @@
     // La selezione resta passando da un cliente all'altro (sessionStorage della scheda).
     var offlineMax = parseInt(document.body.getAttribute("data-offline-max"), 10) || 0;
     var offlineMinutes = document.body.getAttribute("data-offline-minutes") || "60";
+    var canEditConnections = document.body.getAttribute("data-can-edit") === "on";
     var selectionBar = null;
     var selection = {};
     try { selection = JSON.parse(sessionStorage.getItem("launcher-selection")) || {}; } catch (e) { /* ignorato */ }
@@ -224,9 +225,12 @@
         };
         add("span", "selection-count", "");
         if (offlineMax > 0) { add("button", "btn btn-primary btn-sm", "", "data-offline-prepare"); }
-        add("button", "btn btn-secondary btn-sm", "Modifica in blocco", "data-bulk-edit");
-        add("button", "btn btn-secondary btn-sm", "Nascondi", "data-bulk-hide");
-        add("button", "btn btn-secondary btn-sm", "Mostra", "data-bulk-show");
+        // Modifiche solo se il gruppo può modificare le connessioni (il portale lo ricontrolla comunque).
+        if (canEditConnections) {
+            add("button", "btn btn-secondary btn-sm", "Modifica in blocco", "data-bulk-edit");
+            add("button", "btn btn-secondary btn-sm", "Nascondi", "data-bulk-hide");
+            add("button", "btn btn-secondary btn-sm", "Mostra", "data-bulk-show");
+        }
         add("button", "btn btn-ghost btn-sm", "Deseleziona", "data-selection-clear");
         return bar;
     }
@@ -252,8 +256,10 @@
         $(".selection-count", selectionBar).textContent = ids.length === 1 ? "1 selezionato" : ids.length + " selezionati";
         // "Nascondi" se tra i selezionati c'è un asset visibile, "Mostra" se ce n'è uno nascosto.
         var hiddenCount = ids.filter(function (id) { return selection[id].hidden === true; }).length;
-        $("[data-bulk-hide]", selectionBar).hidden = hiddenCount === ids.length;
-        $("[data-bulk-show]", selectionBar).hidden = hiddenCount === 0;
+        var hideButton = $("[data-bulk-hide]", selectionBar);
+        var showButton = $("[data-bulk-show]", selectionBar);
+        if (hideButton) { hideButton.hidden = hiddenCount === ids.length; }
+        if (showButton) { showButton.hidden = hiddenCount === 0; }
         var offlineButton = $("[data-offline-prepare]", selectionBar);
         if (offlineButton) {
             var withoutIp = ids.filter(function (id) { return !selection[id].direct; }).length;
@@ -635,6 +641,107 @@
         }
     });
 
+    // Elenchi a scelta multipla delle pagine admin: un campo di ricerca filtra le voci.
+    document.addEventListener("input", function (event) {
+        var filter = event.target.closest("[data-filter-options]");
+        if (!filter) { return; }
+        var select = document.getElementById(filter.getAttribute("data-filter-options"));
+        if (!select) { return; }
+        var terms = filter.value.toLowerCase().split(/\s+/).filter(Boolean);
+        Array.prototype.forEach.call(select.options, function (option) {
+            var text = option.textContent.toLowerCase();
+            option.hidden = !terms.every(function (t) { return text.indexOf(t) >= 0; });
+        });
+    });
+
+    // Tabelle filtrabili con una casella di ricerca (es. credenziali personali da salvare).
+    document.addEventListener("input", function (event) {
+        var filter = event.target.closest("[data-filter-rows]");
+        if (!filter) { return; }
+        var table = document.getElementById(filter.getAttribute("data-filter-rows"));
+        if (!table) { return; }
+        var terms = filter.value.toLowerCase().split(/\s+/).filter(Boolean);
+        $$("tbody tr", table).forEach(function (row) {
+            var text = row.textContent.toLowerCase();
+            row.hidden = !terms.every(function (t) { return text.indexOf(t) >= 0; });
+        });
+    });
+
+    // Credenziali personali: biglietto appena creato dal portale, si apre il Launcher per salvarla.
+    // Il link è scritto dal server; qui si clicca soltanto, e solo se porta al Launcher.
+    var launch = $("a[data-launch]");
+    if (launch && launch.protocol === "hudulauncher:") {
+        launch.click();
+    }
+
+    // "Sincronizza ora": apre il Launcher, poi la pagina si ricarica per mostrare l'esito.
+    document.addEventListener("click", function (event) {
+        var link = event.target.closest("a[data-reload-after]");
+        if (!link) { return; }
+        var delay = parseInt(link.getAttribute("data-reload-after"), 10) || 5000;
+        window.setTimeout(function () { window.location.reload(); }, delay);
+    });
+
+    // Nuova credenziale personale: nome che avrà (con un cliente "Cliente - Nome") e quelle già create per i clienti scelti.
+    var personalForm = $("[data-personal-form]");
+    function renderPersonalForm() {
+        if (!personalForm) { return; }
+        var select = $('select[name="companyIds"]', personalForm);
+        var picked = Array.prototype.filter.call(select.options, function (o) { return o.selected; });
+        var name = $("[data-personal-name]", personalForm).value.trim() || "Nome";
+        var many = picked.length > 1;
+        $("[data-personal-label-one]", personalForm).hidden = many;
+        $("[data-personal-label-many]", personalForm).hidden = !many;
+        $("[data-personal-preview]", personalForm).textContent = picked.length === 1 ? picked[0].textContent + " - " + name : name;
+        var ids = picked.map(function (o) { return o.value; });
+        var any = false;
+        $$("[data-personal-existing] li", personalForm).forEach(function (item) {
+            var companies = (item.getAttribute("data-companies") || "").split(",");
+            var match = ids.some(function (id) { return companies.indexOf(id) >= 0; });
+            item.hidden = !match;
+            any = any || match;
+        });
+        $("[data-personal-existing]", personalForm).hidden = !any;
+    }
+    if (personalForm) {
+        personalForm.addEventListener("change", renderPersonalForm);
+        personalForm.addEventListener("input", renderPersonalForm);
+        renderPersonalForm();
+    }
+
+    // Scelte che si applicano subito (es. elenco dei consentiti o dei negati di un gruppo).
+    document.addEventListener("change", function (event) {
+        var form = event.target.closest("form[data-autosubmit]");
+        if (form && event.target.matches("input[type=radio], select")) { form.requestSubmit(); }
+    });
+
+    // Utenti: selezione multipla per spostare di gruppo o bloccare più utenti insieme.
+    var bulkUsers = $("[data-bulk-users]");
+    function renderBulkUsers() {
+        if (!bulkUsers) { return; }
+        var boxes = $$("[data-pick-user]");
+        var picked = boxes.filter(function (b) { return b.checked; }).length;
+        bulkUsers.hidden = picked === 0;
+        $("[data-bulk-users-count]", bulkUsers).textContent = picked === 1 ? "1 selezionato" : picked + " selezionati";
+        $$("[data-pick-all-users]").forEach(function (all) {
+            all.checked = boxes.length > 0 && picked === boxes.length;
+            all.indeterminate = picked > 0 && picked < boxes.length;
+        });
+    }
+    document.addEventListener("change", function (event) {
+        if (event.target.closest("[data-pick-all-users]")) {
+            $$("[data-pick-user]").forEach(function (b) { b.checked = event.target.checked; });
+        }
+        if (event.target.closest("[data-pick-user], [data-pick-all-users]")) { renderBulkUsers(); }
+        // Approvazione: il gruppo vale solo per i tecnici.
+        var approve = event.target.closest("[data-approve-form]");
+        if (approve && event.target.name === "admin") {
+            var admin = $('input[name="admin"]:checked', approve).value === "true";
+            $$(".approve-group select", approve).forEach(function (s) { s.disabled = admin; });
+        }
+    });
+    renderBulkUsers();
+
     function generatePassword() {
         // 20 caratteri senza simboli ambigui: sempre almeno una maiuscola, una minuscola e un numero.
         var sets = ["ABCDEFGHJKLMNPQRSTUVWXYZ", "abcdefghijkmnopqrstuvwxyz", "23456789"];
@@ -847,6 +954,11 @@
     document.addEventListener("submit", async function (event) {
         var form = event.target;
         if (form.matches("[data-confirm]") && !window.confirm(form.getAttribute("data-confirm"))) {
+            event.preventDefault();
+            return;
+        }
+        var submitter = event.submitter;
+        if (submitter && submitter.hasAttribute("data-confirm-click") && !window.confirm(submitter.getAttribute("data-confirm-click"))) {
             event.preventDefault();
             return;
         }
