@@ -115,7 +115,7 @@ public sealed partial class ConnectionWorkflow(RustDeskTunnels tunnels, EntraAut
             var info = await portal.RedeemAsync(request.Ticket, token, ct);
             Log.Info($"Biglietto riscattato: accesso 365 {signIn} ms, portale {watch.ElapsedMilliseconds - signIn} ms");
             info = (await ResolvePersonalAsync([info], portal, token, ct))[0];
-            await StartSessionAsync(info, tab, ct, WebLoginSource(info, portal, request.LocalAuth, window));
+            await StartSessionAsync(info, tab, ct, WebLoginSource(info, portal, request.LocalAuth, window), RdpHelp(info, portal, request.LocalAuth, window));
         }
         catch (OperationCanceledException)
         {
@@ -267,7 +267,7 @@ public sealed partial class ConnectionWorkflow(RustDeskTunnels tunnels, EntraAut
 
     /// <summary>Tunnel (se tramite jump host) e scheda della sessione.</summary>
     private async Task StartSessionAsync(ConnectionInfo info, SessionTab tab, CancellationToken ct,
-        Func<int, CancellationToken, Task<CredentialInfo>>? webLogin = null)
+        Func<int, CancellationToken, Task<CredentialInfo>>? webLogin = null, RdpCredentialHelp? rdpHelp = null)
     {
         tab.SetConnection(info);
         Log.Info($"Connessione {info.Protocol} a {info.Name} ({info.Company}) {info.Route}");
@@ -292,7 +292,7 @@ public sealed partial class ConnectionWorkflow(RustDeskTunnels tunnels, EntraAut
         tab.Progress.Step(ConnectStep.Session, info.Name);
         ISessionView view = info.Protocol switch
         {
-            ConnectionProtocol.Rdp => new RdpSessionView(info, endpoint, tunnels),
+            ConnectionProtocol.Rdp => new RdpSessionView(info, endpoint, tunnels, rdpHelp),
             ConnectionProtocol.Ssh => new TerminalSessionView(info, endpoint, TerminalKind.Ssh, _knownHosts, tunnels),
             ConnectionProtocol.Telnet => new TerminalSessionView(info, endpoint, TerminalKind.Telnet, _knownHosts, tunnels),
             ConnectionProtocol.Winbox or ConnectionProtocol.Oracle or ConnectionProtocol.Tcp => new ExternalSessionView(info, endpoint, _tns),

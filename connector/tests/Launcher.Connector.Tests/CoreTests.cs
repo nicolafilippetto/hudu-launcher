@@ -925,3 +925,41 @@ public sealed class WindowBoundsTests
         Assert.Null(new WindowBounds(100, -400, 800, 600, false).FitTo([Laptop]));
     }
 }
+
+public sealed class RdpLogonFailureTests
+{
+    [Theory]
+    [InlineData(2055)]
+    [InlineData(2567)]
+    [InlineData(2823)]
+    [InlineData(3079)]
+    [InlineData(3335)]
+    [InlineData(3591)]
+    [InlineData(3847)]
+    [InlineData(4615)]
+    [InlineData(8455)]
+    public void Recognizes_rejected_credentials(int reason) => Assert.True(RdpLogonFailure.IsCredentialFailure(reason));
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(264)]
+    [InlineData(516)]
+    [InlineData(2308)]
+    [InlineData(7175)]
+    public void Ignores_other_disconnections(int reason)
+    {
+        Assert.False(RdpLogonFailure.IsCredentialFailure(reason));
+        Assert.Null(RdpLogonFailure.Describe(reason));
+    }
+
+    [Fact]
+    public void Account_problems_need_an_administrator()
+    {
+        Assert.True(RdpLogonFailure.NeedsAdministrator(RdpLogonFailure.AccountLockedOut));
+        Assert.True(RdpLogonFailure.NeedsAdministrator(RdpLogonFailure.AccountDisabled));
+        Assert.False(RdpLogonFailure.NeedsAdministrator(RdpLogonFailure.LogonFailure));
+        Assert.False(RdpLogonFailure.NeedsAdministrator(RdpLogonFailure.FreshCredentialsRequired));
+    }
+}

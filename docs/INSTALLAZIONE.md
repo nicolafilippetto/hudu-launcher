@@ -467,7 +467,12 @@ protocols that can launch an external application from listed origins without pr
 1. Accedere al portale con 365, aprire un cliente con gateway impostato, premere **RDP** su un server.
 2. Il browser apre il Launcher: passi *Accesso 365 → Richiesta al portale → Tunnel RustDesk → Connessione*.
 3. La scheda RDP entra con le credenziali di Hudu. La finestra "Port Forward" di RustDesk viene
-   ridotta a icona e chiusa quando si chiude l'ultima scheda.
+   ridotta a icona e chiusa quando si chiude l'ultima scheda. Se il server rifiuta utente o
+   password (con NLA), al posto della finestra di Windows la scheda spiega il motivo (password
+   sbagliata, account bloccato, password scaduta…) e propone: correggere la password della
+   credenziale personale e riprovare, usare un'altra credenziale personale salvata (solo per
+   quella scheda) o scrivere utente e password a mano. Una password di Hudu vecchia si corregge
+   in Hudu.
 4. Se qualcosa non va: pulsante **registri** in basso a destra nel Launcher
    (`%LocalAppData%\HuduLauncherData\logs`) e **Amministrazione → Registro accessi** nel portale.
 

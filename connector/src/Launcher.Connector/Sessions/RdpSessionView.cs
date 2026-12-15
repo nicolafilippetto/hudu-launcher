@@ -26,6 +26,22 @@ public sealed class RdpSessionView : ISessionView
     private readonly RdpClientHost _rdp = new();
     private readonly DispatcherTimer _resizeTimer = new() { Interval = TimeSpan.FromMilliseconds(500) };
     private readonly RdpOptions _options;
+    private readonly RdpCredentialHelp? _help;
+    private readonly Button _again = new() { Content = "Riconnetti", Padding = new Thickness(18, 6, 18, 6), HorizontalAlignment = HorizontalAlignment.Center };
+    private readonly StackPanel _credentialActions = new() { Visibility = Visibility.Collapsed, Margin = new Thickness(0, 0, 0, 12) };
+    private readonly Button _updateButton = ActionButton("Correggi la password salvata e riprova");
+    private readonly Button _otherButton = ActionButton("Usa un'altra credenziale personale");
+    private readonly Button _manualButton = ActionButton("Inserisci utente e password a mano");
+    private readonly StackPanel _otherPanel = new() { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 0, 0, 8), Visibility = Visibility.Collapsed };
+    private readonly ComboBox _choices = new() { MinWidth = 260, DisplayMemberPath = nameof(PersonalChoice.Label), Margin = new Thickness(0, 0, 8, 0) };
+    private readonly Button _useChoice = new() { Content = "Connetti", Padding = new Thickness(14, 4, 14, 4) };
+    private readonly TextBlock _actionError = new() { Foreground = System.Windows.Media.Brushes.IndianRed, TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center, Visibility = Visibility.Collapsed, Margin = new Thickness(0, 0, 0, 8) };
+    private readonly CancellationTokenSource _lifetime = new();
+    private CredentialInfo? _credential;
+    private PersonalCredentialRef? _personal;
+    private bool _manual;
+    private bool _promptDisabled;
+    private bool _busy;
     private bool _reconnectPending;
     private bool _disconnectRequested;
     private bool _loggedIn;
@@ -39,20 +55,24 @@ public sealed class RdpSessionView : ISessionView
     private SessionState _state = SessionState.Connecting;
     private string _statusText = "Connessione in corso…";
 
-    public RdpSessionView(ConnectionInfo info, SessionEndpoint endpoint, RustDeskTunnels tunnels)
+    public RdpSessionView(ConnectionInfo info, SessionEndpoint endpoint, RustDeskTunnels tunnels, RdpCredentialHelp? help = null)
     {
         _info = info;
         _endpoint = endpoint;
         _tunnels = tunnels;
+        _help = help;
+        _credential = info.Credential;
+        _personal = info.PersonalCredential;
         _options = info.Rdp ?? RdpOptions.Default;
         _smartSizing = _options.Display == "scale";
 
         _formsHost.Child = _rdp;
         _ended.Children.Add(_endedTitle);
         _ended.Children.Add(_endedText);
-        var again = new Button { Content = "Riconnetti", Padding = new Thickness(18, 6, 18, 6), HorizontalAlignment = HorizontalAlignment.Center };
-        again.Click += (_, _) => Reconnect();
-        _ended.Children.Add(again);
+        BuildCredentialActions();
+        _ended.Children.Add(_credentialActions);
+        _again.Click += (_, _) => Reconnect();
+        _ended.Children.Add(_again);
         _root.Children.Add(_formsHost);
         _root.Children.Add(_ended);
 
@@ -251,24 +271,178 @@ public sealed class RdpSessionView : ISessionView
         _rdp.TrySetExtended("DesktopScaleFactor", desktopScale);
         _rdp.TrySetExtended("DeviceScaleFactor", DisplayScale.DeviceScale(desktopScale));
 
-        if (_info.Credential is { } credential)
+        var credential = _credential;
+        if (credential is not null)
         {
+            // Sempre entrambi: riconnettendo con un'altra credenziale non devono restare quelli di prima.
             var (domain, user) = SplitUser(credential.Username);
-            if (user is not null)
-            {
-                rdp.UserName = user;
-            }
-
-            if (domain is not null)
-            {
-                rdp.Domain = domain;
-            }
-
-            if (!string.IsNullOrEmpty(credential.Password))
-            {
-                settings.ClearTextPassword = credential.Password;
-            }
+            object client = rdp;
+            TrySet(client, "UserName", user ?? "");
+            TrySet(client, "Domain", domain ?? "");
         }
+
+        if (_manual)
+        {
+            _rdp.ResetPassword();
+        }
+        else if (!string.IsNullOrEmpty(credential?.Password))
+        {
+            settings.ClearTextPassword = credential.Password;
+        }
+
+        // Con utente e password dal Launcher la finestra di Windows (anche il PIN di Windows Hello) non serve:
+        // se il server le rifiuta la scheda propone cosa fare. Senza utente, o "a mano", Windows le chiede come sempre.
+        var supplied = !_manual && !string.IsNullOrEmpty(credential?.Username) && !string.IsNullOrEmpty(credential?.Password);
+
+        _promptDisabled = _rdp.SetCredentialPrompting(!supplied) && supplied;
+        if (supplied && !_promptDisabled)
+        {
+            Log.Warn("Il controllo RDP di questo Windows non consente di disattivare la richiesta di credenziali");
+        }
+    }
+
+    private static Button ActionButton(string text) =>
+        new() { Content = text, Padding = new Thickness(14, 6, 14, 6), Margin = new Thickness(0, 0, 0, 8), MinWidth = 320, HorizontalAlignment = HorizontalAlignment.Center };
+
+    private void BuildCredentialActions()
+    {
+        _otherPanel.Children.Add(_choices);
+        _otherPanel.Children.Add(_useChoice);
+        _credentialActions.Children.Add(_updateButton);
+        _credentialActions.Children.Add(_otherButton);
+        _credentialActions.Children.Add(_otherPanel);
+        _credentialActions.Children.Add(_manualButton);
+        _credentialActions.Children.Add(_actionError);
+
+        _updateButton.Click += (_, _) => _ = RunActionAsync(UpdatePersonalAsync);
+        _otherButton.Click += (_, _) => _ = RunActionAsync(ListOthersAsync);
+        _useChoice.Click += (_, _) => _ = RunActionAsync(UseOtherAsync);
+        _manualButton.Click += (_, _) =>
+        {
+            Log.Info($"RDP {_info.Name}: credenziali inserite a mano dopo un rifiuto");
+            _manual = true;
+            Reconnect();
+        };
+    }
+
+    /// <summary>Credenziali rifiutate dal server: al posto della finestra di Windows, cosa si può fare.</summary>
+    private void ShowCredentialFailure(int reason, string failure)
+    {
+        var text = failure;
+        if (!_manual && _personal is { } personal)
+        {
+            text += $" Il Launcher ha usato la tua credenziale personale \"{personal.Name}\".";
+        }
+        else if (!_manual && !string.IsNullOrEmpty(_credential?.Password))
+        {
+            text += " Il Launcher ha usato la credenziale salvata in Hudu: se è vecchia va aggiornata lì (o da chi gestisce la documentazione del cliente).";
+        }
+
+        if (RdpLogonFailure.NeedsAdministrator(reason))
+        {
+            text += " Va sistemato sul server o nel dominio del cliente, poi si riprova.";
+        }
+
+        ShowEnded("Credenziali rifiutate", text);
+        ShowCredentialActions(update: _help is not null && _personal is not null);
+    }
+
+    private void ShowCredentialActions(bool update)
+    {
+        _updateButton.Visibility = update ? Visibility.Visible : Visibility.Collapsed;
+        _otherButton.Visibility = _help is not null ? Visibility.Visible : Visibility.Collapsed;
+        _otherPanel.Visibility = Visibility.Collapsed;
+        _actionError.Visibility = Visibility.Collapsed;
+        _credentialActions.Visibility = Visibility.Visible;
+        _again.Content = "Riprova";
+    }
+
+    /// <summary>Azione del pannello: una alla volta, gli errori restano visibili nel pannello.</summary>
+    private async Task RunActionAsync(Func<CancellationToken, Task> action)
+    {
+        if (_busy || _closing)
+        {
+            return;
+        }
+
+        _busy = true;
+        _credentialActions.IsEnabled = false;
+        _actionError.Visibility = Visibility.Collapsed;
+        try
+        {
+            await action(_lifetime.Token);
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            Log.Warn($"RDP {_info.Name}, credenziali: {ex.Message}");
+            _actionError.Text = ex.Message;
+            _actionError.Visibility = Visibility.Visible;
+        }
+        finally
+        {
+            _busy = false;
+            _credentialActions.IsEnabled = true;
+        }
+    }
+
+    private async Task UpdatePersonalAsync(CancellationToken ct)
+    {
+        if (_help is null || _personal is not { } personal)
+        {
+            return;
+        }
+
+        var owner = Window.GetWindow(_root) ?? Application.Current.MainWindow;
+        if (await _help.UpdatePersonal(personal, owner, ct) is { } credential && !_closing)
+        {
+            UseCredential(credential, personal);
+        }
+    }
+
+    private async Task ListOthersAsync(CancellationToken ct)
+    {
+        if (_help is null)
+        {
+            return;
+        }
+
+        var choices = (await _help.ListPersonal(ct)).Where(c => c.Id != _personal?.Id).ToList();
+        if (choices.Count == 0)
+        {
+            throw new InvalidOperationException("Su questo PC non ci sono altre credenziali personali salvate con una password.");
+        }
+
+        _choices.ItemsSource = choices;
+        _choices.SelectedIndex = 0;
+        _otherPanel.Visibility = Visibility.Visible;
+    }
+
+    private async Task UseOtherAsync(CancellationToken ct)
+    {
+        if (_help is null || _choices.SelectedItem is not PersonalChoice choice)
+        {
+            return;
+        }
+
+        var credential = await _help.LoadPersonal(choice.Id, ct)
+            ?? throw new InvalidOperationException($"La credenziale \"{choice.Name}\" non è più salvata su questo PC.");
+        if (!_closing)
+        {
+            // Solo per questa scheda: l'abbinamento nel portale resta quello di prima.
+            Log.Info($"RDP {_info.Name}: provo la credenziale personale \"{choice.Name}\"");
+            UseCredential(credential, new PersonalCredentialRef(choice.Id, choice.Name));
+        }
+    }
+
+    private void UseCredential(CredentialInfo credential, PersonalCredentialRef personal)
+    {
+        _credential = credential;
+        _personal = personal;
+        _manual = false;
+        Reconnect();
     }
 
     private static object? TryGet(object target, string property)
@@ -640,6 +814,8 @@ public sealed class RdpSessionView : ISessionView
     {
         // Il controllo ActiveX resterebbe un rettangolo bianco: lo si nasconde e si mostra un pannello.
         _formsHost.Visibility = Visibility.Collapsed;
+        _credentialActions.Visibility = Visibility.Collapsed;
+        _again.Content = "Riconnetti";
         _endedTitle.Text = title;
         _endedText.Text = message;
         _ended.Visibility = Visibility.Visible;
@@ -663,6 +839,7 @@ public sealed class RdpSessionView : ISessionView
 
     private void OnDisconnected(int reason)
     {
+        var wasLoggedIn = _loggedIn;
         _loggedIn = false;
         if (_viewOnly)
         {
@@ -718,13 +895,28 @@ public sealed class RdpSessionView : ISessionView
             return;
         }
 
+        if (RdpLogonFailure.Describe(reason) is { } failure)
+        {
+            SetStatus("Credenziali rifiutate dal server", SessionState.Disconnected);
+            ShowCredentialFailure(reason, failure);
+            return;
+        }
+
         SetStatus("Disconnesso", SessionState.Disconnected);
         ShowEnded("Sessione non attiva", reason == 3 ? "Il server ha chiuso la connessione (" + description + ")." : description);
+        if (!wasLoggedIn && _promptDisabled)
+        {
+            // Accesso non riuscito per un motivo non previsto, con la finestra di Windows disattivata:
+            // resta la possibilità di scrivere le credenziali a mano (o di sceglierne un'altra).
+            _endedText.Text += " Se il problema sono le credenziali, puoi sceglierne altre o scriverle a mano.";
+            ShowCredentialActions(update: false);
+        }
     }
 
     public ValueTask DisposeAsync()
     {
         _closing = true;
+        _lifetime.Cancel();
         _tunnels.Restarted -= OnTunnelsRestarted;
         _resizeTimer.Stop();
         try
