@@ -680,3 +680,9 @@ details.manage > summary { cursor: pointer; }
 details.manage[open] > summary { margin-bottom: 10px; }
 .manage-body { display: flex; flex-direction: column; gap: 10px; max-width: 560px; }
 .manage-body .plain-list li { justify-content: flex-start; gap: 14px; }
+/* Rinomina: riga a tutta larghezza sotto la credenziale, senza cambiare l'altezza di quella sopra. */
+.rename-row > td { padding-top: 0; }
+tr:has(+ .rename-row:not([hidden])) > td { border-bottom-color: transparent; }
+.rename-form { margin-bottom: 4px; }
+.rename-form .input { flex: 1; min-width: 0; max-width: 40rem; }
+.companies-cell { min-width: 10rem; }

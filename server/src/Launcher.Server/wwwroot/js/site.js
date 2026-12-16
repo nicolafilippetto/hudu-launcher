@@ -74,6 +74,26 @@
         toast(next === "auto" ? "Tema: come il sistema" : next === "light" ? "Tema chiaro" : "Tema scuro");
     });
 
+    // Riga nascosta sotto una riga di tabella (es. Rinomina): si apre e si chiude senza spostare le altre celle.
+    document.addEventListener("click", function (event) {
+        var toggle = event.target.closest("[data-toggle-row]");
+        if (!toggle) { return; }
+        var row = document.getElementById(toggle.getAttribute("data-toggle-row"));
+        if (!row) { return; }
+        row.hidden = !row.hidden;
+        document.querySelectorAll('[data-toggle-row="' + row.id + '"][aria-expanded]').forEach(function (button) {
+            button.setAttribute("aria-expanded", String(!row.hidden));
+        });
+        var input = $("input.input", row);
+        if (!input) { return; }
+        if (row.hidden) {
+            input.value = input.defaultValue;
+        } else {
+            input.focus();
+            input.select();
+        }
+    });
+
     // ------------------------------------------------------------------ ricerca
 
     var searchForm = $("[data-live-search]");

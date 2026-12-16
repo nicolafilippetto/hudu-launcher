@@ -257,8 +257,9 @@ leggono più (vanno reinseriti dalla sezione admin).
      *Firewall*). I tecnici creano e salvano le loro credenziali dalla pagina **Credenziali** del
      portale: scelti il cliente e il tipo (dai nomi suggeriti) il nome si compila da solo, ad esempio
      "CLIENTE - Domain Admin", e si può correggere; con più clienti si scrive un nome comune che i
-     colleghi ritrovano già proposto. Chi vede tutti i clienti di una credenziale può rinominarla
-     (il nome cambia per tutti). Password e codice OTP si scrivono nel
+     colleghi ritrovano già proposto. Un tecnico vede le credenziali dei clienti del suo gruppo; se
+     una vale anche per clienti che non vede, di quelli compare solo il numero, mai il nome. Chi
+     vede tutti i clienti di una credenziale può rinominarla (il nome cambia per tutti). Password e codice OTP si scrivono nel
      Launcher e finiscono nel file `Documenti\Hudu Launcher\credenziali-personali.hlvault`, che
      contiene anche il backup delle impostazioni del Launcher (ripristinate su un PC nuovo alla
      prima sincronizzazione). **Amministrazione → Credenziali personali** mostra chi le ha salvate

@@ -11,7 +11,10 @@ public sealed record PersonalOption(int Id, string Name, string Label, IReadOnly
 
 public sealed record PersonalCompany(int Id, string Name);
 
-/// <summary>Riepilogo di una credenziale personale per le pagine del portale.</summary>
+/// <summary>
+/// Riepilogo di una credenziale personale per le pagine del portale. <see cref="Companies"/> contiene solo i
+/// clienti che l'utente vede; degli altri si dà solo il numero (<see cref="HiddenCompanies"/>), mai il nome.
+/// </summary>
 public sealed record PersonalCredentialView(
     int Id,
     string Label,
@@ -21,7 +24,8 @@ public sealed record PersonalCredentialView(
     int Uses,
     PersonalCredentialEntry? Mine,
     DateTimeOffset CreatedAt,
-    string? CreatedBy);
+    string? CreatedBy,
+    int HiddenCompanies = 0);
 
 /// <summary>Credenziale dichiarata dal Launcher in sincronizzazione: mai la password.</summary>
 public sealed record PersonalSyncItem(int Id, string? Username, bool HasOtp, DateTimeOffset? SavedAt);
@@ -69,6 +73,18 @@ public sealed class PersonalCredentialService(AppDbContext db, SettingsService s
         }
 
         return clean;
+    }
+
+    /// <summary>Clienti per le pagine: i nomi di quelli visibili, degli altri solo quanti sono.</summary>
+    public static string CompanyList(PersonalCredentialView view)
+    {
+        var names = string.Join(", ", view.Companies.Select(c => c.Name));
+        return view.HiddenCompanies switch
+        {
+            0 => names,
+            1 => names + " + 1 cliente che non vedi",
+            var n => names + $" + {n} clienti che non vedi",
+        };
     }
 
     /// <summary>Credenziali personali utilizzabili sui clienti indicati, con la copia dell'utente.</summary>
@@ -145,7 +161,12 @@ public sealed class PersonalCredentialService(AppDbContext db, SettingsService s
                 uses.GetValueOrDefault(x.Credential.Id),
                 entriesBy[x.Credential.Id].FirstOrDefault(e => e.UserEmail == email),
                 x.Credential.CreatedAt,
-                x.Credential.CreatedBy))
+                x.Credential.CreatedBy)
+            {
+                // Dei clienti che l'utente non vede restano fuori anche i nomi.
+                Companies = [.. x.Companies.Where(company => canSeeCompany(company.Id))],
+                HiddenCompanies = x.Companies.Count(company => !canSeeCompany(company.Id)),
+            })
             .OrderBy(v => v.Name, StringComparer.CurrentCultureIgnoreCase)
             .ToList();
     }
