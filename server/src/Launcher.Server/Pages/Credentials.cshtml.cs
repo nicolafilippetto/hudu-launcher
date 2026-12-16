@@ -34,11 +34,6 @@ public sealed class CredentialsModel(
 
     public IReadOnlyList<string> Suggestions => settings.PersonalCredentialNames;
 
-    private UserAccess? _access;
-
-    /// <summary>Clienti visibili all'utente (per decidere se può rinominare una credenziale).</summary>
-    public bool CanSee(int companyId) => _access?.CanSee(companyId) == true;
-
     public string TimeZone => settings.Portal.TimeZone;
 
     /// <summary>Link del Launcher da aprire appena caricata la pagina (biglietto appena creato).</summary>
@@ -58,7 +53,6 @@ public sealed class CredentialsModel(
 
         await personal.CleanupAsync(ct);
         var userAccess = await access.ForUserAsync(User, ct);
-        _access = userAccess;
         var all = await personal.ListAsync(Email, userAccess.CanSee, ct);
         Mine = all.Where(v => v.Mine is not null).ToList();
         // Prima quelle già scelte sulle connessioni: sono quelle che servono davvero.
@@ -141,7 +135,7 @@ public sealed class CredentialsModel(
             return RedirectToPage();
         }
 
-        if (!view.Companies.All(c => userAccess.CanSee(c.Id)))
+        if (view.HiddenCompanies > 0)
         {
             FlashError = "Questa credenziale vale anche per clienti che non vedi: può rinominarla un amministratore.";
             return RedirectToPage();

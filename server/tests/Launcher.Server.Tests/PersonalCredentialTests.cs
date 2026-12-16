@@ -286,6 +286,17 @@ public sealed partial class IntegrationTests
             Assert.Equal("Segreta", labels[hidden]);
             Assert.Equal("Cliente Uno - Visibile", labels[visible]);
 
+            // Credenziale anche di un cliente fuori dal gruppo: si vede, ma senza il nome di quel cliente
+            // (né nella pagina né in quello che arriva al Launcher, che usa lo stesso elenco).
+            var page = await technician.GetStringAsync("/credenziali", ct);
+            Assert.Contains("Condivisa", page, StringComparison.Ordinal);
+            Assert.Contains("1 cliente che non vedi", page, StringComparison.Ordinal);
+            Assert.DoesNotContain("Cliente Due", page, StringComparison.Ordinal);
+            var listed = (await scope.ServiceProvider.GetRequiredService<PersonalCredentialService>()
+                .ListAsync(email, id => id == 1, ct)).Single(v => v.Id == shared.Id);
+            Assert.Equal([1], listed.Companies.Select(c => c.Id));
+            Assert.Equal(1, listed.HiddenCompanies);
+
             // Email cambiata in Microsoft 365: la cassaforte segue l'utente; rimosso dal portale, si dimentica.
             var service = scope.ServiceProvider.GetRequiredService<PersonalCredentialService>();
             var (vaultId, _) = await service.GetVaultKeyAsync(email, ct);

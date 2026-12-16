@@ -680,3 +680,7 @@ details.manage > summary { cursor: pointer; }
 details.manage[open] > summary { margin-bottom: 10px; }
 .manage-body { display: flex; flex-direction: column; gap: 10px; max-width: 560px; }
 .manage-body .plain-list li { justify-content: flex-start; gap: 14px; }
+/* Rinomina nella tabella: con il pannello aperto la colonna si allarga e il nome si legge per intero. */
+.rename-form { flex-wrap: wrap; min-width: min(16rem, 60vw); }
+.rename-form .input { flex: 1 1 100%; min-width: 0; }
+.companies-cell { min-width: 10rem; }
