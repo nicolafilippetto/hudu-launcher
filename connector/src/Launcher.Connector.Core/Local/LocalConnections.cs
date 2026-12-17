@@ -292,7 +292,11 @@ public sealed record LocalConnectionBook(IReadOnlyList<LocalFolder> Folders, IRe
     /// Albero da un file: scarta ciò che non rispetta le regole (con un avviso per il registro) invece di non
     /// aprire niente. Le password non cifrate si scartano sempre.
     /// </summary>
-    public static LocalConnectionBook Normalize(LocalConnectionBook? book, string protectedPrefix, ICollection<string> warnings)
+    public static LocalConnectionBook Normalize(LocalConnectionBook? book, string protectedPrefix, ICollection<string> warnings) =>
+        Normalize(book, [protectedPrefix], warnings);
+
+    /// <param name="protectedPrefixes">Prefissi delle password cifrate accettate (vuoto: nessuna password).</param>
+    public static LocalConnectionBook Normalize(LocalConnectionBook? book, IReadOnlyCollection<string> protectedPrefixes, ICollection<string> warnings)
     {
         if (book is null)
         {
@@ -357,7 +361,7 @@ public sealed record LocalConnectionBook(IReadOnlyList<LocalFolder> Folders, IRe
                 fixedUp = fixedUp with { FolderId = null };
             }
 
-            if (fixedUp.Password is { Length: > 0 } password && !password.StartsWith(protectedPrefix, StringComparison.Ordinal))
+            if (fixedUp.Password is { Length: > 0 } password && !protectedPrefixes.Any(p => p.Length > 0 && password.StartsWith(p, StringComparison.Ordinal)))
             {
                 warnings.Add($"\"{fixedUp.Name}\": password non cifrata scartata.");
                 fixedUp = fixedUp with { Password = null };
@@ -453,8 +457,10 @@ public static class LocalConnectionFile
     public static string Serialize(LocalConnectionBook book) =>
         JsonSerializer.Serialize(new FileContent(FormatName, Version, book.Folders, book.Connections), Json);
 
+    public static LocalLoadResult Parse(string text, string protectedPrefix) => Parse(text, [protectedPrefix]);
+
     /// <summary>Legge il testo; eccezione <see cref="JsonException"/> se non è un file delle connessioni.</summary>
-    public static LocalLoadResult Parse(string text, string protectedPrefix)
+    public static LocalLoadResult Parse(string text, IReadOnlyCollection<string> protectedPrefix)
     {
         var content = JsonSerializer.Deserialize<FileContent>(text, Json) ?? throw new JsonException("File vuoto.");
         if (content.Format != FormatName)
@@ -469,7 +475,9 @@ public static class LocalConnectionFile
             : new LocalLoadResult(book, warnings);
     }
 
-    public static LocalLoadResult Load(string path, string protectedPrefix)
+    public static LocalLoadResult Load(string path, string protectedPrefix) => Load(path, [protectedPrefix]);
+
+    public static LocalLoadResult Load(string path, IReadOnlyCollection<string> protectedPrefix)
     {
         if (!File.Exists(path))
         {
@@ -506,7 +514,7 @@ public static class LocalConnectionFile
         }
     }
 
-    private static LocalLoadResult LoadBackup(string path, string protectedPrefix, string? problem)
+    private static LocalLoadResult LoadBackup(string path, IReadOnlyCollection<string> protectedPrefix, string? problem)
     {
         var backup = path + ".bak";
         if (!File.Exists(backup))

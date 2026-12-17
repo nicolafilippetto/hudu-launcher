@@ -109,6 +109,12 @@ public sealed record PersonalCredentialRef(int Id, string Name);
 /// <summary>Chiave della cassaforte (AES-256 in Base64) e identificativo del file, dal portale.</summary>
 public sealed record PersonalKey(string VaultId, string Key);
 
+/// <summary>Asset del portale nell'albero del Launcher: solo nomi, mai indirizzi o credenziali.</summary>
+public sealed record PortalAssetItem(int AssetId, int CompanyId, string Name, string Company, string? Protocol);
+
+/// <summary>Preferiti e recenti dell'utente sul portale, già filtrati dai suoi gruppi.</summary>
+public sealed record PortalConnections(IReadOnlyList<PortalAssetItem> Favorites, IReadOnlyList<PortalAssetItem> Recent);
+
 /// <summary>Quello che il Launcher dichiara al portale per ogni credenziale: mai la password né il segreto OTP.</summary>
 public sealed record PersonalSyncItem(int Id, string? Username, bool HasOtp, DateTimeOffset SavedAt);
 
@@ -218,6 +224,9 @@ public sealed class PortalException(string message, Exception? inner = null) : E
 {
     /// <summary>Il portale accetta solo Launcher dalla versione minima impostata dagli admin in su.</summary>
     public bool UpdateRequired { get; init; }
+
+    /// <summary>Codice HTTP della risposta del portale, se c'è stata (404: portale più vecchio, 403: funzione spenta).</summary>
+    public int? StatusCode { get; init; }
 }
 
 /// <summary>Chiamate al portale. L'indirizzo è quello delle impostazioni, confermato dall'utente.</summary>
@@ -342,6 +351,22 @@ public sealed class PortalClient(HttpClient http, Uri portal)
     public async Task<PersonalKey> GetPersonalKeyAsync(string accessToken, CancellationToken ct) =>
         await PostAsync<PersonalKey>("api/connector/personal/key", new { }, accessToken, ct);
 
+    /// <summary>Preferiti e recenti per l'albero del Launcher (solo con il token 365 dell'utente).</summary>
+    public async Task<PortalConnections> GetLauncherConnectionsAsync(string accessToken, CancellationToken ct)
+    {
+        var result = await PostAsync<PortalConnections>("api/connector/connections", new { }, accessToken, ct);
+        static IReadOnlyList<PortalAssetItem> Clean(IReadOnlyList<PortalAssetItem>? items) =>
+            [.. (items ?? []).Where(i => i is not null && i.AssetId > 0 && i.CompanyId > 0 && !string.IsNullOrWhiteSpace(i.Name)).Take(200)];
+        return new PortalConnections(Clean(result.Favorites), Clean(result.Recent));
+    }
+
+    /// <summary>
+    /// Pagina del portale sull'asset: il cliente e la ricerca del nome. Il tecnico si collega da lì come sempre
+    /// (il Launcher non riceve credenziali per questa via).
+    /// </summary>
+    public static Uri AssetLink(Uri portal, int companyId, string name) =>
+        new(portal, string.Create(System.Globalization.CultureInfo.InvariantCulture, $"?c={companyId}&q={Uri.EscapeDataString(name.Trim())}"));
+
     /// <summary>Dichiara le credenziali della cassaforte (utente e OTP sì/no, mai le password).</summary>
     public async Task<PersonalSyncResult> SyncPersonalAsync(IReadOnlyList<PersonalSyncItem> items, string accessToken, CancellationToken ct) =>
         await PostAsync<PersonalSyncResult>("api/connector/personal/sync", new { items }, accessToken, ct);
@@ -439,6 +464,7 @@ public sealed class PortalClient(HttpClient http, Uri portal)
             })
             {
                 UpdateRequired = response.StatusCode == HttpStatusCode.UpgradeRequired,
+                StatusCode = (int)response.StatusCode,
             };
         }
     }

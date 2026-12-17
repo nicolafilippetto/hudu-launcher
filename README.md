@@ -65,7 +65,12 @@ Ogni connessione, e ogni credenziale consegnata, finisce nel registro accessi de
   diffusi: cartelle, ricerca, doppio clic per connettersi, menu con il tasto destro, F2 e Canc,
   trascinamento per spostare. Si creano dal pannello o spuntando "Salva anche tra le connessioni"
   nella connessione rapida. La password si salva solo se lo chiedi, cifrata con Windows (DPAPI) per il
-  tuo utente; le connessioni del portale restano nel portale.
+  tuo utente oppure, a scelta nelle Impostazioni, con la chiave del portale (vale su tutti i tuoi PC,
+  con il tuo accesso Microsoft 365). Sotto le connessioni locali ci sono **Preferiti** e **Recenti** del
+  portale, solo con i nomi: il doppio clic apre l'asset nel portale e ti colleghi da lì, come sempre.
+  Dal menu **⋯** del pannello si esportano tutte le connessioni (o una cartella dal tasto destro) e si
+  importano: senza password il file è leggibile; con le password è cifrato per intero con una frase
+  scelta al momento. L'importazione finisce in una cartella nuova, senza toccare quelle che ci sono.
 - **Console seriale (COM)** per switch, router, firewall e UPS: la porta si sceglie da sola, senza
   cercarla in Gestione dispositivi. Il Launcher preferisce il cavo console o l'adattatore USB-seriale
   usato l'ultima volta (riconosciuto anche se Windows gli cambia numero), scarta porte che non sono
@@ -124,7 +129,9 @@ Ogni connessione, e ogni credenziale consegnata, finisce nel registro accessi de
   che non sia una lettura.
 - La connessione rapida (senza portale) non salva password: chi la usa scrive l'indirizzo e, se vuole,
   utente e password, che restano solo in memoria. Nelle connessioni locali salvate la password si
-  ricorda solo a richiesta, cifrata con DPAPI per l'utente di Windows, mai in chiaro. Gli amministratori
+  ricorda solo a richiesta, cifrata con DPAPI per l'utente di Windows o con la chiave del portale, mai in
+  chiaro; nei file esportati le password ci sono solo se lo si sceglie, e allora tutto il file è cifrato
+  (AES-256-GCM, chiave dalla frase con PBKDF2-SHA256 a 600.000 passaggi). Gli amministratori
   possono spegnere tutto (`QuickConnect = 0`) o solo il salvataggio delle password (`LocalPasswords = 0`).
 - Le password non vengono salvate: si leggono al momento della connessione (per le pagine web solo
   quella scelta, al clic su Accesso) e non si possono copiare né dal portale né dal Launcher.

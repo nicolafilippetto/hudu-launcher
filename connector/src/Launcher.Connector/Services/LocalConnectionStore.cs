@@ -8,7 +8,7 @@ namespace Launcher.Connector.Services;
 /// Le connessioni locali del tecnico in memoria, salvate nel file a ogni modifica. Un file di un Launcher più
 /// recente si usa ma non si modifica; i problemi di lettura finiscono nel registro e in <see cref="Problem"/>.
 /// </summary>
-public sealed class LocalConnectionStore(string path, ISecretProtector protector)
+public sealed class LocalConnectionStore(string path, LocalSecrets secrets)
 {
     public LocalConnectionBook Book { get; private set; } = LocalConnectionBook.Empty;
 
@@ -17,7 +17,7 @@ public sealed class LocalConnectionStore(string path, ISecretProtector protector
     /// <summary>Problema della lettura da mostrare una volta al tecnico (file rovinato, recuperato…).</summary>
     public string? Problem { get; private set; }
 
-    public ISecretProtector Protector => protector;
+    public LocalSecrets Secrets => secrets;
 
     public event Action? Changed;
 
@@ -25,7 +25,7 @@ public sealed class LocalConnectionStore(string path, ISecretProtector protector
     {
         try
         {
-            var result = LocalConnectionFile.Load(path, protector.Prefix);
+            var result = LocalConnectionFile.Load(path, secrets.Prefixes);
             Book = result.Book;
             ReadOnly = result.ReadOnly;
             Problem = result.Problem;
@@ -79,24 +79,14 @@ public sealed class LocalConnectionStore(string path, ISecretProtector protector
         Changed?.Invoke();
     }
 
-    /// <summary>Password salvata della connessione, decifrata; null se non c'è o se non si può decifrare.</summary>
-    public string? PasswordOf(LocalConnection connection, out bool unreadable)
+    /// <summary>
+    /// La connessione pronta per una scheda, con la password decifrata se c'è. <c>Problem</c> spiega una
+    /// password salvata che non si legge (la si chiede al collegamento).
+    /// </summary>
+    public async Task<(ConnectionInfo Info, string? Problem)> ToConnectionInfoAsync(LocalConnection connection, CancellationToken ct)
     {
-        unreadable = false;
-        if (connection.Password is not { Length: > 0 } stored)
-        {
-            return null;
-        }
-
-        var password = protector.Unprotect(stored, connection.Id.ToString());
-        unreadable = password is null;
-        return password;
-    }
-
-    /// <summary>La connessione pronta per una scheda, con la password decifrata se c'è.</summary>
-    public ConnectionInfo ToConnectionInfo(LocalConnection connection, out bool passwordUnreadable)
-    {
-        var password = PasswordOf(connection, out passwordUnreadable);
-        return connection.ToConnectionInfo(password, Book.PathOf(connection.FolderId));
+        var opened = await secrets.UnprotectAsync([connection], ct);
+        opened.Passwords.TryGetValue(connection.Id, out var password);
+        return (connection.ToConnectionInfo(password, Book.PathOf(connection.FolderId)), opened.Problem);
     }
 }

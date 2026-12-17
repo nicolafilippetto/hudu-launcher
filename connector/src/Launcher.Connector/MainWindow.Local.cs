@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Windows;
 using System.Windows.Controls.Primitives;
+using Launcher.Connector.Core;
 using Launcher.Connector.Core.Local;
 using Launcher.Connector.Core.Serial;
 using Launcher.Connector.Services;
@@ -27,9 +28,9 @@ public partial class MainWindow
             return;
         }
 
-        _local = new LocalConnectionStore(ConnectorSettings.LocalConnectionsFile, new DpapiProtector());
+        _local = new LocalConnectionStore(ConnectorSettings.LocalConnectionsFile, new LocalSecrets(new DpapiProtector(), _workflow, () => Handle));
         _local.Load();
-        _localPanel = new LocalConnectionsPanel(_local, OpenLocal);
+        _localPanel = new LocalConnectionsPanel(_local, connection => _ = OpenLocalAsync(connection), new PortalSource(_workflow, () => Handle));
         LocalPanelHost.Content = _localPanel;
 
         // Prima volta: il pannello si vede solo se ci sono connessioni salvate, poi vale la scelta del tecnico.
@@ -77,8 +78,11 @@ public partial class MainWindow
         ConnectorSettings.LocalPanelWidth = width.ToString("0", CultureInfo.InvariantCulture);
     }
 
-    /// <summary>Apre una connessione salvata: password decifrata solo adesso, in memoria per la scheda.</summary>
-    private void OpenLocal(LocalConnection connection)
+    /// <summary>
+    /// Apre una connessione salvata: password decifrata solo adesso (con la chiave del portale, se è stata
+    /// salvata così), in memoria per la scheda.
+    /// </summary>
+    private async Task OpenLocalAsync(LocalConnection connection)
     {
         if (_local is null || !ConnectorSettings.QuickConnectAllowed)
         {
@@ -87,10 +91,10 @@ public partial class MainWindow
 
         connection = WithCurrentSerialPort(connection);
         Core.ConnectionInfo info;
-        bool unreadable;
+        string? problem;
         try
         {
-            info = _local.ToConnectionInfo(connection, out unreadable);
+            (info, problem) = await _local.ToConnectionInfoAsync(connection, CancellationToken.None);
         }
         catch (InvalidOperationException ex)
         {
@@ -98,12 +102,10 @@ public partial class MainWindow
             return;
         }
 
-        if (unreadable)
+        if (problem is not null)
         {
             Log.Warn($"Connessione locale {connection.Name}: password salvata non decifrabile");
-            Dialogs.Show(this, "Password non leggibile",
-                "La password salvata non si può leggere con questo utente di Windows (per esempio il file viene da un altro PC). " +
-                "Verrà chiesta al collegamento; per salvarla di nuovo usa Modifica.", DialogKind.Warning);
+            Dialogs.Show(this, "Password non leggibile", problem + " Verrà chiesta al collegamento; per salvarla di nuovo usa Modifica.", DialogKind.Warning);
         }
 
         if (!_local.ReadOnly)

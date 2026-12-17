@@ -49,7 +49,7 @@ public sealed class QuickConnectDialog
     private readonly TextBox _name = new() { Margin = new Thickness(0, 4, 0, 0), VerticalContentAlignment = VerticalAlignment.Center, MaxLength = LocalConnectionBook.MaxName };
     private readonly ComboBox _folder = new() { Margin = new Thickness(0, 4, 0, 0) };
     private readonly TextBox _notes = new() { Margin = new Thickness(0, 4, 0, 0), AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, Height = 54, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, MaxLength = LocalConnectionBook.MaxNotes };
-    private readonly CheckBox _remember = new() { Content = "Ricorda la password su questo PC (cifrata con Windows)", Margin = new Thickness(0, 10, 0, 0) };
+    private readonly CheckBox _remember = new() { Content = LocalSecrets.SaveLabel, Margin = new Thickness(0, 10, 0, 0) };
     private readonly TextBlock _rememberHint = Hint("");
 
     private ConnectionProtocol _protocol;
@@ -61,6 +61,7 @@ public sealed class QuickConnectDialog
     private QuickConnectResult? _result;
     private LocalConnection? _saved;
     private SerialOptions? _preferredSerial;
+    private bool _closed;
 
     private QuickConnectDialog(Window owner, LocalConnectionStore? store, LocalConnection? editing, bool editMode, Guid? folder)
     {
@@ -90,7 +91,11 @@ public sealed class QuickConnectDialog
             _watch.Tick += (_, _) => _ = WatchPortsAsync();
             _watch.Start();
         };
-        _window.Closed += (_, _) => _watch.Stop();
+        _window.Closed += (_, _) =>
+        {
+            _closed = true;
+            _watch.Stop();
+        };
     }
 
     /// <summary>
@@ -163,7 +168,19 @@ public sealed class QuickConnectDialog
 
         var connect = new Button { Content = _editMode ? "Salva" : "Connetti", IsDefault = true, Padding = new Thickness(18, 4, 18, 4), Margin = new Thickness(0, 0, 8, 0) };
         var cancel = new Button { Content = "Annulla", IsCancel = true, Padding = new Thickness(16, 4, 16, 4) };
-        connect.Click += (_, _) => Connect();
+        connect.Click += async (_, _) =>
+        {
+            // La cifratura con la chiave del portale passa dalla rete: niente doppio clic nel frattempo.
+            connect.IsEnabled = false;
+            try
+            {
+                await ConnectAsync();
+            }
+            finally
+            {
+                connect.IsEnabled = true;
+            }
+        };
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 16, 0, 0) };
         buttons.Children.Add(connect);
         buttons.Children.Add(cancel);
@@ -194,7 +211,10 @@ public sealed class QuickConnectDialog
         {
             _saveSection.Children.Add(_remember);
             _saveSection.Children.Add(_rememberHint);
-            _rememberHint.Text = "Solo per questo utente di Windows: copiato altrove, il file non la rivela. Per le credenziali dei clienti usa il portale.";
+            _rememberHint.Text = (LocalSecrets.UsePortal
+                ? "Si apre solo con il tuo accesso Microsoft 365 al portale: copiato altrove, il file non la rivela."
+                : "Solo per questo utente di Windows: copiato altrove, il file non la rivela.")
+                + " Per le credenziali dei clienti usa il portale.";
         }
         else
         {
@@ -480,7 +500,7 @@ public sealed class QuickConnectDialog
         await ScanAsync(keepSelection: true, SerialPorts.Arrived(_present, now));
     }
 
-    private void Connect()
+    private async Task ConnectAsync()
     {
         var user = _user.Text;
         var password = _password.Password;
@@ -531,8 +551,8 @@ public sealed class QuickConnectDialog
         LocalConnection? saved = null;
         if (_store is not null && (_editMode || _saveToggle.IsChecked == true))
         {
-            saved = SaveLocal(serial, user, password);
-            if (saved is null)
+            saved = await SaveLocalAsync(serial, user, password);
+            if (saved is null || _closed)
             {
                 return;
             }
@@ -558,7 +578,7 @@ public sealed class QuickConnectDialog
     }
 
     /// <summary>Salva la connessione tra quelle locali; null (con l'errore mostrato) se non si può.</summary>
-    private LocalConnection? SaveLocal(SerialOptions? serial, string user, string password)
+    private async Task<LocalConnection?> SaveLocalAsync(SerialOptions? serial, string user, string password)
     {
         var store = _store!;
         var id = _editing?.Id ?? Guid.NewGuid();
@@ -568,11 +588,31 @@ public sealed class QuickConnectDialog
             name = serial?.Port ?? _address.Text.Trim();
         }
 
-        // Password: cifrata con DPAPI per questa connessione, solo se il tecnico lo chiede e il criterio lo permette.
+        // Password: cifrata per questa connessione (Windows o chiave del portale), solo se il tecnico lo chiede e
+        // il criterio lo permette. Se la chiave del portale non arriva non si salva niente: mai un ripiego muto.
         string? stored = null;
         if (ConnectorSettings.LocalPasswordsAllowed && _remember.IsChecked == true)
         {
-            stored = password.Length > 0 ? store.Protector.Protect(password, id.ToString()) : _editing?.Password;
+            try
+            {
+                stored = password.Length > 0 ? await store.Secrets.ProtectAsync(id, password, CancellationToken.None) : _editing?.Password;
+            }
+            catch (PortalException ex)
+            {
+                if (_closed)
+                {
+                    return null;
+                }
+
+                ShowError("Password non salvata: " + ex.Message + " Togli la spunta \"Ricorda la password\" oppure scegli la cifratura con Windows nelle Impostazioni.");
+                return null;
+            }
+        }
+
+        // Annullata mentre si aspettava la chiave del portale: non si salva niente.
+        if (_closed)
+        {
+            return null;
         }
 
         var portText = _port.Text.Trim();

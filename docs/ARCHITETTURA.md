@@ -170,6 +170,7 @@ password di Hudu hanno sempre id positivi, quindi non si confondono.
 | `POST /api/connector/personal/key` | Identificativo e chiave della cassaforte dell'utente |
 | `POST /api/connector/personal/sync` | Il Launcher invia l'elenco salvato; riceve quelle da togliere e i nomi aggiornati |
 | `POST /api/connector/personal/redeem` | Riscatto del biglietto `hudulauncher://credential?ticket=…` della pagina Credenziali |
+| `POST /api/connector/connections` | Preferiti e recenti dell'utente per il pannello del Launcher: solo nomi di asset e clienti, filtrati dai gruppi |
 
 `hudulauncher://sync?portal=…` (senza biglietto) chiede al Launcher una sincronizzazione: parte
 solo dal portale; in più il Launcher sincronizza da solo all'avvio e ogni 4 ore, se il file

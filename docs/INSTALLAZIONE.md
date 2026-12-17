@@ -452,7 +452,8 @@ Chiave `HKCU\Software\Policies\HuduLauncher` (o `HKLM\...` per tutto il PC):
 | `TnsNamesPath` | Stringa | `tnsnames.ora` in cui il Launcher aggiunge le voci `HUDULAUNCHER_n` per le connessioni Oracle. Deve essere modificabile dall'utente (non dentro `C:\Program Files`). Se manca, si chiede alla prima connessione Oracle |
 | `AutoStart` | Stringa | `1`: modalità in background sempre attiva (avvio all'accesso a Windows, accesso 365 e aggiornamenti preparati in anticipo); `0`: mai, il Launcher si apre solo dai link e si chiude con la finestra. Se manca, è attiva e il tecnico può spegnerla nelle impostazioni del Launcher |
 | `QuickConnect` | Stringa | `0`: niente connessione rapida (indirizzo o porta seriale scritti dal tecnico, senza portale): le connessioni partono solo dal portale. Spegne anche le connessioni locali salvate. Se manca, è disponibile |
-| `LocalPasswords` | Stringa | `0`: nelle connessioni locali salvate le password non si possono ricordare (si chiedono a ogni connessione). Se manca, il tecnico può salvarle, cifrate con DPAPI per il suo utente di Windows |
+| `LocalPasswords` | Stringa | `0`: nelle connessioni locali salvate le password non si possono ricordare (si chiedono a ogni connessione) né esportare o importare. Se manca, il tecnico può salvarle, cifrate con DPAPI per il suo utente di Windows o con la chiave del portale |
+| `LocalPasswordsPortal` | Stringa | `1`: le password delle connessioni locali si salvano cifrate con la chiave del portale (valgono su tutti i PC dell'utente; servono il portale in https, l'accesso Microsoft 365 e le credenziali personali attive); `0`: sempre con Windows (DPAPI). Se manca, sceglie il tecnico nelle Impostazioni (predefinito: Windows) |
 
 ### Niente richiesta "Aprire hudulauncher?" nel browser
 

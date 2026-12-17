@@ -157,6 +157,19 @@ public static class ConnectorSettings
     }
 
     /// <summary>Pannello delle connessioni aperto ("1") o chiuso ("0") e la sua larghezza.</summary>
+    /// <summary>
+    /// Password delle connessioni locali salvate d'ora in poi cifrate con la chiave del portale (valgono su tutti
+    /// i PC del tecnico, serve l'accesso 365) invece che con Windows (solo questo PC). Quelle già salvate restano
+    /// come sono. Si può imporre con un criterio (LocalPasswordsPortal = 1 o 0).
+    /// </summary>
+    public static bool LocalPasswordsPortal
+    {
+        get => ParseFlag(Read("LocalPasswordsPortal")) == true;
+        set => SaveUserValue("LocalPasswordsPortal", value ? "1" : "0");
+    }
+
+    public static bool LocalPasswordsPortalFromPolicy => ReadFrom("LocalPasswordsPortal", policyOnly: true) is not null;
+
     public static string? LocalPanel
     {
         get => ReadFrom("LocalPanel", policyOnly: false);
