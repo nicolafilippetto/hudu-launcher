@@ -134,6 +134,28 @@ public static class ConnectorSettings
     /// </summary>
     public static bool QuickConnectAllowed => ParseFlag(ReadFrom("QuickConnect", policyOnly: true)) != false;
 
+    /// <summary>
+    /// Password delle connessioni locali salvabili (cifrate con DPAPI): l'amministratore lo può vietare con
+    /// <c>LocalPasswords = 0</c>; allora si scrivono a ogni connessione.
+    /// </summary>
+    public static bool LocalPasswordsAllowed => ParseFlag(ReadFrom("LocalPasswords", policyOnly: true)) != false;
+
+    /// <summary>File delle connessioni locali (cartelle e connessioni; password solo cifrate).</summary>
+    public static string LocalConnectionsFile => Path.Combine(DataDirectory, "connessioni.json");
+
+    /// <summary>Pannello delle connessioni aperto ("1") o chiuso ("0") e la sua larghezza.</summary>
+    public static string? LocalPanel
+    {
+        get => ReadFrom("LocalPanel", policyOnly: false);
+        set => SaveUserValue("LocalPanel", value);
+    }
+
+    public static string? LocalPanelWidth
+    {
+        get => ReadFrom("LocalPanelWidth", policyOnly: false);
+        set => SaveUserValue("LocalPanelWidth", value);
+    }
+
     /// <summary>Ultimo protocollo scelto nella connessione rapida.</summary>
     public static string? QuickConnectProtocol
     {

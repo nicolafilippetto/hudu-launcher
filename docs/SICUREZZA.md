@@ -113,6 +113,16 @@ server (se la licenza lo consente), rotazione periodica, alert sugli accessi API
   chiaro, certificati web da confermare. Gli indirizzi web con utente e password e gli schemi diversi
   da http/https sono rifiutati; il nome della porta seriale deve essere `COMn`. Gli amministratori la
   spengono con il criterio `QuickConnect = 0` (HKCU o HKLM `Software\Policies\HuduLauncher`).
+- **Connessioni locali salvate**: cartelle e connessioni stanno in `%LOCALAPPDATA%\HuduLauncherData\connessioni.json`
+  (JSON leggibile: nomi, indirizzi, utenti, note). La password si salva solo se il tecnico spunta
+  "Ricorda la password", cifrata con **DPAPI** (ambito utente) e con l'Id della connessione come
+  entropia: copiata in un'altra connessione, su un altro PC o in un altro profilo non si apre. Una
+  password in chiaro trovata nel file viene scartata. Si decifra solo al momento di connettersi e resta
+  in memoria per la scheda; i duplicati non copiano la password. Il file si scrive su un temporaneo e
+  si sostituisce tenendo la copia precedente (`.bak`); un file illeggibile non si sovrascrive, si mette
+  da parte e si riparte dalla copia; un file di un Launcher più recente si usa in sola lettura. Le
+  connessioni del portale non finiscono mai in questo file. Con `QuickConnect = 0` il file non si legge
+  nemmeno; con `LocalPasswords = 0` le password non si salvano.
 - **Aggiornamenti del Launcher**: il portale distribuisce il Launcher incluso nella sua immagine, ma
   il Launcher installa un aggiornamento solo se il feed (con gli hash dei pacchetti) è firmato con la
   chiave ECDSA P-256 della pipeline, che esiste solo nei segreti di GitHub. Dalla 1.5.11 la pipeline
@@ -252,6 +262,11 @@ riguarda lo scambio di chiavi, non i certificati, che restano quelli attuali.
   va a `sudo -S` nell'input del comando, mai nella riga di comando; i percorsi viaggiano in base64 e
   non diventano mai codice di shell. Il file da caricare passa da una cartella temporanea privata
   dell'utente (`mktemp -d`), cancellata subito dopo. Funziona solo dove l'utente può già usare sudo.
+- **Password delle connessioni locali (DPAPI)**: proteggono dalla copia del file (backup, altro PC,
+  altro utente), non da un programma che gira come lo stesso utente, che può chiedere a Windows di
+  decifrarle (per questo le credenziali personali usano invece una chiave del portale). Sono pensate
+  per il laboratorio e gli apparati senza portale; per le credenziali dei clienti usare il portale. Chi
+  vuole escluderle usa il criterio `LocalPasswords = 0`.
 - **FTP**: senza FTPS utente, password e file viaggiano in chiaro. Il Launcher chiede prima la
   cifratura (AUTH TLS, prima di mandare utente e password) e si collega in chiaro solo dopo la
   conferma del tecnico, con un avviso nella scheda; i certificati autofirmati degli apparati si

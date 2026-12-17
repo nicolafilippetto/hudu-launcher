@@ -61,6 +61,11 @@ Ogni connessione, e ogni credenziale consegnata, finisce nel registro accessi de
 - **Connessione rapida senza portale** (pulsante **+** accanto alle schede): RDP, SSH, Telnet,
   seriale, SFTP, SCP, FTP e pagine web verso un indirizzo scritto al momento, per la rete locale, la
   VPN o un PC senza internet. Utente e password restano solo in memoria per quella sessione.
+- **Connessioni locali** nel pannello **Connessioni** a sinistra delle schede, come nei client più
+  diffusi: cartelle, ricerca, doppio clic per connettersi, menu con il tasto destro, F2 e Canc,
+  trascinamento per spostare. Si creano dal pannello o spuntando "Salva anche tra le connessioni"
+  nella connessione rapida. La password si salva solo se lo chiedi, cifrata con Windows (DPAPI) per il
+  tuo utente; le connessioni del portale restano nel portale.
 - **Console seriale (COM)** per switch, router, firewall e UPS: la porta si sceglie da sola, senza
   cercarla in Gestione dispositivi. Il Launcher preferisce il cavo console o l'adattatore USB-seriale
   usato l'ultima volta (riconosciuto anche se Windows gli cambia numero), scarta porte che non sono
@@ -118,7 +123,9 @@ Ogni connessione, e ogni credenziale consegnata, finisce nel registro accessi de
 - La chiave API di Hudu resta sul server, cifrata; il codice blocca qualsiasi richiesta verso Hudu
   che non sia una lettura.
 - La connessione rapida (senza portale) non salva password: chi la usa scrive l'indirizzo e, se vuole,
-  utente e password, che restano solo in memoria. Si può spegnere con un criterio (`QuickConnect = 0`).
+  utente e password, che restano solo in memoria. Nelle connessioni locali salvate la password si
+  ricorda solo a richiesta, cifrata con DPAPI per l'utente di Windows, mai in chiaro. Gli amministratori
+  possono spegnere tutto (`QuickConnect = 0`) o solo il salvataggio delle password (`LocalPasswords = 0`).
 - Le password non vengono salvate: si leggono al momento della connessione (per le pagine web solo
   quella scelta, al clic su Accesso) e non si possono copiare né dal portale né dal Launcher.
 - Ogni nuovo utente Microsoft 365 va approvato da un amministratore; gli utenti sono riconosciuti

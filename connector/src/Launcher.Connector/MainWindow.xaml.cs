@@ -49,6 +49,8 @@ public partial class MainWindow : Window, ITabHost
             QuickConnectHint.Visibility = Visibility.Collapsed;
         }
 
+        SetUpLocalConnections();
+
         UpdateEmptyState();
         UpdateStatus();
         Closing += OnClosing;
@@ -838,13 +840,19 @@ public partial class MainWindow : Window, ITabHost
     /// <summary>Connessione rapida: indirizzo o porta seriale scritti dal tecnico, senza portale.</summary>
     private void OnQuickConnect(object sender, RoutedEventArgs e)
     {
-        if (!ConnectorSettings.QuickConnectAllowed || QuickConnectDialog.Show(this) is not { } info)
+        if (!ConnectorSettings.QuickConnectAllowed || QuickConnectDialog.Show(this, _local) is not { } result)
         {
             return;
         }
 
+        if (result.Saved is not null)
+        {
+            // Salvata adesso: il pannello si apre, così la si ritrova.
+            ShowLocalPanel(true);
+        }
+
         var tab = NewTab();
-        _ = _workflow.RunLocalAsync(info, tab);
+        _ = _workflow.RunLocalAsync(result.Info, tab);
     }
 
     private void OnOpenPortal(object sender, RoutedEventArgs e)

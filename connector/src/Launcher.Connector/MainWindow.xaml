@@ -14,8 +14,19 @@
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
+        <!-- A sinistra le connessioni locali (facoltative), a destra le schede. -->
+        <Grid Grid.Row="0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition x:Name="LocalPanelColumn" Width="0" MinWidth="0" MaxWidth="600" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <ContentControl x:Name="LocalPanelHost" Grid.Column="0" Focusable="False" Visibility="Collapsed" />
+            <GridSplitter x:Name="LocalSplitter" Grid.Column="1" Width="4" HorizontalAlignment="Stretch" Background="Transparent"
+                          ResizeBehavior="PreviousAndNext" Visibility="Collapsed" DragCompleted="OnLocalSplitterDragged" />
+
         <!-- Schede su una sola riga: scorrono con la rotellina; la freccia a destra elenca tutte le connessioni. -->
-        <sessions:SessionTabControl x:Name="Tabs" Grid.Row="0" SelectionChanged="OnTabSelected">
+        <sessions:SessionTabControl x:Name="Tabs" Grid.Column="2" SelectionChanged="OnTabSelected">
             <TabControl.Template>
                 <ControlTemplate TargetType="TabControl">
                     <DockPanel>
@@ -43,7 +54,7 @@
         </sessions:SessionTabControl>
 
         <!-- Nessuna connessione aperta -->
-        <StackPanel x:Name="EmptyState" Grid.Row="0" VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="460">
+        <StackPanel x:Name="EmptyState" Grid.Column="2" VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="460">
             <TextBlock Style="{StaticResource Icon}" Text="&#xE7F4;" FontSize="48" HorizontalAlignment="Center" Opacity="0.5" />
             <TextBlock Text="Nessuna connessione aperta" FontSize="20" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,16,0,6" />
             <TextBlock Style="{StaticResource Muted}" TextAlignment="Center"
@@ -62,9 +73,17 @@
             <!-- Cache d'emergenza: connessioni dirette preparate dal portale, usabili senza internet -->
             <StackPanel x:Name="OfflinePanel" Margin="0,28,0,0" Visibility="Collapsed" />
         </StackPanel>
+        </Grid>
 
         <Border Grid.Row="1" Padding="12,5" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource {x:Static SystemColors.ActiveBorderBrushKey}}">
             <DockPanel>
+                <Button x:Name="LocalPanelButton" DockPanel.Dock="Left" Style="{StaticResource ToolButton}" Margin="0,0,10,0" Click="OnToggleLocalPanel"
+                        ToolTip="Mostra o nascondi le connessioni salvate su questo PC">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Style="{StaticResource Icon}" Text="&#xE8A0;" Margin="0,0,6,0" />
+                        <TextBlock Text="Connessioni" />
+                    </StackPanel>
+                </Button>
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
                     <Button x:Name="UpdateButton" Style="{StaticResource ToolButton}" Click="OnUpdateClick" Visibility="Collapsed"
                             ToolTip="Aggiornamento del Launcher distribuito dal portale">
