@@ -35,14 +35,33 @@ public sealed class TerminalSessionView : ISessionView
     private string _statusText = "Connessione in corso…";
 
     private readonly RustDeskTunnels? _tunnels;
+    private readonly TerminalSessionView? _origin;
+    private readonly string? _startCommand;
+    private readonly string? _reconnectCommand;
+    private bool _started;
+    private bool _passwordRequested;
 
     public TerminalSessionView(ConnectionInfo info, SessionEndpoint endpoint, TerminalKind kind, KnownHosts knownHosts, RustDeskTunnels? tunnels = null)
+        : this(info, endpoint, kind, knownHosts, tunnels, null, null, null, null)
+    {
+    }
+
+    /// <summary>
+    /// Scheda collegata a <paramref name="origin"/>: una sessione tmux o screen sullo stesso collegamento SSH.
+    /// La prima volta scrive <paramref name="startCommand"/>, riconnettendo <paramref name="reconnectCommand"/>.
+    /// </summary>
+    private TerminalSessionView(ConnectionInfo info, SessionEndpoint endpoint, TerminalKind kind, KnownHosts knownHosts,
+        RustDeskTunnels? tunnels, TerminalSessionView? origin, string? linkKey, string? startCommand, string? reconnectCommand)
     {
         _info = info;
         _endpoint = endpoint;
         _kind = kind;
         _knownHosts = knownHosts;
         _tunnels = tunnels;
+        _origin = origin;
+        LinkKey = linkKey;
+        _startCommand = startCommand;
+        _reconnectCommand = reconnectCommand;
         _root.Children.Add(_web);
         Commands = BuildCommands();
         if (_tunnels is not null)
@@ -101,6 +120,14 @@ public sealed class TerminalSessionView : ISessionView
 
     private string Protocol => _kind == TerminalKind.Ssh ? "SSH" : "Telnet";
 
+    /// <summary>Sessione tmux o screen di questa scheda collegata (null nella scheda principale).</summary>
+    public string? LinkKey { get; }
+
+    /// <summary>Il collegamento SSH aperto, per i comandi sul server e per le schede collegate.</summary>
+    public SshConnection? Connection => (_backend as SshBackend)?.Connection;
+
+    private TerminalSessionView Root => _origin ?? this;
+
     private bool WebReady => _web.CoreWebView2 is not null;
 
     private IReadOnlyList<CommandGroup> BuildCommands() =>
@@ -115,7 +142,24 @@ public sealed class TerminalSessionView : ISessionView
             {
                 CanExecute = () => _state == SessionState.Connected,
             },
+            new SessionCommand("\uE8D7", "Password", "Scrive la password dell'accesso quando il server la chiede di nuovo (sudo, su…) e preme Invio", RequestPassword)
+            {
+                CanExecute = () => _state == SessionState.Connected && !string.IsNullOrEmpty(_backend?.Password),
+            },
         ]),
+        .. _kind == TerminalKind.Ssh
+            ? new[]
+            {
+                new CommandGroup("Server",
+                [
+                    new SessionCommand("\uE7C4", "Sessioni", "Sessioni tmux o screen sul server: restano attive anche se il collegamento cade")
+                    {
+                        CanExecute = () => _state == SessionState.Connected,
+                        LoadMenu = LoadSessionsAsync,
+                    },
+                ]),
+            }
+            : [],
         new("Appunti",
         [
             new SessionCommand("\uE8C8", "Copia", "Copia il testo selezionato (anche Ctrl+Maiusc+C; selezionando si copia già)", () => PostJson(new { type = "copy-selection" }))
@@ -196,8 +240,12 @@ public sealed class TerminalSessionView : ISessionView
             WriteLine("\r\n\u001b[90m──────── riconnessione ────────\u001b[0m");
         }
 
+        // Scheda collegata: sul collegamento della principale, se è ancora aperto; la prima volta crea o apre la
+        // sessione tmux/screen, poi ci si riaggancia.
+        var command = _started ? _reconnectCommand : _startCommand;
+        _started = true;
         var backend = _kind == TerminalKind.Ssh
-            ? (ITerminalBackend)new SshBackend(_info, _endpoint, _knownHosts)
+            ? (ITerminalBackend)new SshBackend(_info, _endpoint, _knownHosts, _origin?.Connection, command)
             : new TelnetBackend(_info, _endpoint);
         _backend = backend;
         SetStatus("Connessione in corso…", SessionState.Connecting);
@@ -316,8 +364,159 @@ public sealed class TerminalSessionView : ISessionView
             case "export":
                 SaveText(root.GetProperty("text").GetString() ?? "");
                 break;
+            case "prompt-line" when _passwordRequested:
+                _passwordRequested = false;
+                WritePassword(root.GetProperty("text").GetString());
+                break;
         }
     }
+
+    // ------------------------------------------------------------------ password di nuovo (sudo, su…)
+
+    /// <summary>Prima si legge la riga del cursore: la password si scrive solo se il server la sta chiedendo.</summary>
+    private void RequestPassword()
+    {
+        _passwordRequested = true;
+        PostJson(new { type = "prompt-line" });
+    }
+
+    private void WritePassword(string? line)
+    {
+        if (_backend?.Password is not { Length: > 0 } password)
+        {
+            return;
+        }
+
+        if (PasswordLine.IsPrompt(line))
+        {
+            SafeWrite(backend => backend.Send(password + "\r"));
+        }
+        else if (Dialogs.Confirm(Window.GetWindow(_root), "Il server non sta chiedendo la password",
+            "La riga del terminale non è una richiesta di password: scritta lì resterebbe visibile sullo schermo. " +
+            "Scriverla comunque, senza premere Invio?", "Scrivi senza Invio", kind: DialogKind.Warning, confirmIsDefault: false))
+        {
+            SafeWrite(backend => backend.Send(password));
+        }
+
+        PostJson(new { type = "focus" });
+    }
+
+    // ------------------------------------------------------------------ sessioni tmux e screen
+
+    /// <summary>Elenco delle sessioni sul server, letto ogni volta che si apre il menu.</summary>
+    private async Task<IReadOnlyList<SessionCommand>> LoadSessionsAsync()
+    {
+        if (Connection is not { } connection)
+        {
+            return [Note("Non connesso al server")];
+        }
+
+        var tmux = await connection.RunAsync(RemoteSessions.ListTmux);
+        var screen = await connection.RunAsync(RemoteSessions.ListScreen);
+        var hasTmux = RemoteSessions.HasTmux(tmux.ExitStatus, tmux.Output, tmux.Error);
+        var hasScreen = RemoteSessions.HasScreen(screen.ExitStatus, screen.Output, screen.Error);
+        if (!hasTmux && !hasScreen)
+        {
+            return [Note("Sul server non ci sono tmux né screen")];
+        }
+
+        var sessions = (hasTmux ? RemoteSessions.ParseTmux(tmux.Output) : Array.Empty<RemoteSession>())
+            .Concat(hasScreen ? RemoteSessions.ParseScreen(screen.Output) : Array.Empty<RemoteSession>())
+            .ToList();
+        var items = sessions.Select(SessionItem).ToList();
+        if (items.Count == 0)
+        {
+            items.Add(Note("Nessuna sessione aperta sul server"));
+        }
+
+        var kind = hasTmux ? MultiplexerKind.Tmux : MultiplexerKind.Screen;
+        items.Add(new SessionCommand("\uE710", "Nuova sessione…", $"Crea una sessione {Name(kind)} e la apre in una scheda collegata",
+            () => NewSession(kind, sessions)));
+        return items;
+    }
+
+    private SessionCommand SessionItem(RemoteSession session)
+    {
+        var label = session.Attached ? $"{session.Name} (in uso)" : session.Name;
+        var detail = session.Detail is null ? Name(session.Kind) : $"{Name(session.Kind)}, {session.Detail}";
+        if (!session.CanManage)
+        {
+            return new SessionCommand("\uE756", label, $"{detail}. Il nome ha caratteri che il Launcher non gestisce: aprila dal terminale.")
+            {
+                CanExecute = () => false,
+            };
+        }
+
+        return new SessionCommand("\uE756", label, detail)
+        {
+            Menu =
+            [
+                new SessionCommand("\uE8A7", "Apri in una scheda", "Si aggancia alla sessione in una scheda collegata a questa",
+                    () => OpenLinked(session.Key, session.Name, RemoteSessions.Attach(session), RemoteSessions.Attach(session))),
+                new SessionCommand("\uE711", "Termina", "Chiude la sessione sul server, con i programmi che ci girano",
+                    () => _ = KillAsync(session)),
+            ],
+        };
+    }
+
+    private void NewSession(MultiplexerKind kind, IReadOnlyCollection<RemoteSession> existing)
+    {
+        var suggested = Enumerable.Range(1, 99).Select(i => $"sessione-{i}").First(n => existing.All(s => s.Name != n));
+        var name = TextPrompt.Ask(Window.GetWindow(_root), "Nuova sessione",
+            $"Nome della sessione {Name(kind)} sul server. Chiudendo la scheda la sessione resta attiva: si riapre da Sessioni.",
+            suggested,
+            n => !RemoteSessions.IsValidName(n)
+                ? $"Solo lettere, cifre, punto, trattino e trattino basso (al massimo {RemoteSessions.MaxNameLength})."
+                : existing.Any(s => s.Kind == kind && s.Name == n) ? "C'è già una sessione con questo nome: aprila dall'elenco." : null);
+        if (name is null)
+        {
+            return;
+        }
+
+        var session = new RemoteSession(kind, name, name, Attached: false);
+        OpenLinked(session.Key, name, RemoteSessions.Create(kind, name), RemoteSessions.Attach(session));
+    }
+
+    private void OpenLinked(string key, string name, string startCommand, string reconnectCommand)
+    {
+        var root = Root;
+        (Window.GetWindow(_root) as ITabHost)?.OpenLinked(root, key, name, () =>
+            new TerminalSessionView(_info, _endpoint, _kind, _knownHosts, _tunnels, root, key, startCommand, reconnectCommand));
+    }
+
+    private async Task KillAsync(RemoteSession session)
+    {
+        var owner = Window.GetWindow(_root);
+        if (Connection is not { } connection
+            || !Dialogs.Confirm(owner, $"Terminare la sessione {session.Name}?",
+                "La sessione si chiude sul server, con i programmi che ci girano, e chi la sta usando viene scollegato.",
+                "Termina", kind: DialogKind.Warning, confirmIsDefault: false))
+        {
+            return;
+        }
+
+        try
+        {
+            var result = await connection.RunAsync(RemoteSessions.Kill(session));
+            if (result.ExitStatus is not (null or 0))
+            {
+                Dialogs.Show(owner, "Sessione non terminata",
+                    string.IsNullOrWhiteSpace(result.Error) ? "Il server non ha terminato la sessione." : result.Error.Trim(), DialogKind.Error);
+                return;
+            }
+        }
+        catch (Exception ex) when (ex is Renci.SshNet.Common.SshException or ObjectDisposedException or InvalidOperationException or System.Net.Sockets.SocketException)
+        {
+            Dialogs.Show(owner, "Sessione non terminata", ex.Message, DialogKind.Error);
+            return;
+        }
+
+        (owner as ITabHost)?.CloseLinked(Root, session.Key);
+    }
+
+    private static SessionCommand Note(string text) => new("\uE946", text, text) { CanExecute = () => false };
+
+    private static string Name(MultiplexerKind kind) => kind == MultiplexerKind.Tmux ? "tmux" : "screen";
 
     /// <summary>Salva l'output del terminale in un file di testo scelto dall'utente.</summary>
     private void SaveText(string text)

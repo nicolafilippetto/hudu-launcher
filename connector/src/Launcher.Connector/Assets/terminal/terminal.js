@@ -100,6 +100,12 @@
                 case "export":
                     send({ type: "export", text: bufferText() });
                     break;
+                case "prompt-line":
+                    // Testo della riga del cursore fino al cursore: il Launcher controlla se chiede la password.
+                    var active = term.buffer.active;
+                    var current = active.getLine(active.baseY + active.cursorY);
+                    send({ type: "prompt-line", text: current ? current.translateToString(true, 0, active.cursorX) : "" });
+                    break;
             }
         });
     }

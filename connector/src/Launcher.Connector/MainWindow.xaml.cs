@@ -9,7 +9,7 @@ using Launcher.Connector.Sessions;
 
 namespace Launcher.Connector;
 
-public partial class MainWindow : Window
+public partial class MainWindow : Window, ITabHost
 {
     private readonly ConnectionWorkflow _workflow;
     private readonly LauncherUpdater _updater = new();
@@ -243,15 +243,64 @@ public partial class MainWindow : Window
         _ = _workflow.RunAsync(request, tab, Handle, ConfirmPortal);
     }
 
-    private SessionTab NewTab()
+    private SessionTab NewTab(int? index = null)
     {
         var tab = new SessionTab();
         tab.CloseRequested += () => _ = CloseTabAsync(tab);
         tab.ContextMenu = TabMenu(tab);
-        Tabs.Items.Add(tab);
+        Tabs.Items.Insert(index ?? Tabs.Items.Count, tab);
         Tabs.SelectedItem = tab;
         UpdateEmptyState();
         return tab;
+    }
+
+    /// <summary>Scheda collegata (sessione tmux o screen): subito dopo la principale e le sue altre collegate.</summary>
+    public void OpenLinked(ISessionView origin, string key, string name, Func<ISessionView> create)
+    {
+        var tabs = Tabs.Items.OfType<SessionTab>().ToList();
+        if (tabs.FirstOrDefault(t => t.Session == origin) is not { } originTab)
+        {
+            return;
+        }
+
+        if (tabs.FirstOrDefault(t => t.LinkedTo == originTab && t.LinkKey == key) is { } open)
+        {
+            Tabs.SelectedItem = open;
+            return;
+        }
+
+        var last = tabs.LastOrDefault(t => t.LinkedTo == originTab) ?? originTab;
+        var tab = NewTab(Tabs.Items.IndexOf(last) + 1);
+        if (originTab.Connection is { } info)
+        {
+            tab.SetConnection(info);
+        }
+
+        tab.MarkLinked(originTab, key, name);
+        var view = create();
+        tab.ShowSession(view);
+        _ = StartLinkedAsync(tab, view);
+    }
+
+    private static async Task StartLinkedAsync(SessionTab tab, ISessionView view)
+    {
+        try
+        {
+            await view.StartAsync();
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            Log.Error("Apertura della sessione collegata non riuscita", ex);
+            tab.ShowWarning("Sessione non aperta: " + ex.Message);
+        }
+    }
+
+    public void CloseLinked(ISessionView origin, string key)
+    {
+        if (Tabs.Items.OfType<SessionTab>().FirstOrDefault(t => t.LinkedTo?.Session == origin && t.LinkKey == key) is { } tab)
+        {
+            _ = CloseTabAsync(tab);
+        }
     }
 
     private ContextMenu TabMenu(SessionTab tab)
@@ -698,8 +747,32 @@ public partial class MainWindow : Window
 
     public void SetStatus(string text) => StatusText.Text = text;
 
-    private async Task CloseTabAsync(SessionTab tab)
+    /// <summary>
+    /// Chiude la scheda. Le schede collegate (sessioni tmux o screen) usano il suo collegamento e si chiudono con
+    /// lei, dopo una conferma se <paramref name="askLinked"/>: le sessioni restano attive sul server.
+    /// </summary>
+    private async Task CloseTabAsync(SessionTab tab, bool askLinked = true)
     {
+        if (!Tabs.Items.Contains(tab))
+        {
+            return;
+        }
+
+        var linked = Tabs.Items.OfType<SessionTab>().Where(t => t.LinkedTo == tab).ToList();
+        if (askLinked && linked.Count > 0 && !Dialogs.Confirm(this, $"Chiudere anche le schede collegate a {tab.DisplayName}?",
+            (linked.Count == 1 ? "1 scheda collegata usa" : $"{linked.Count} schede collegate usano") +
+            " il collegamento di questa scheda e si chiudono con lei. Le sessioni restano attive sul server: si riaprono da Sessioni.",
+            "Chiudi tutte"))
+        {
+            return;
+        }
+
+        foreach (var child in linked)
+        {
+            Tabs.Items.Remove(child);
+            await child.DisposeAsync();
+        }
+
         Tabs.Items.Remove(tab);
         UpdateEmptyState();
         await tab.DisposeAsync();
@@ -782,7 +855,7 @@ public partial class MainWindow : Window
         Hide();
         foreach (var tab in open)
         {
-            await CloseTabAsync(tab);
+            await CloseTabAsync(tab, askLinked: false);
         }
 
         if (!ConnectorSettings.TrayHintShown)

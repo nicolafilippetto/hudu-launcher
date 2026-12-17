@@ -1030,3 +1030,123 @@ public sealed class ServerNoticeTests
     public void Finds_messages_before_the_prompt(string? request, string? expected) =>
         Assert.Equal(expected, ServerNotice.BeforePrompt(request));
 }
+
+public sealed class RemoteSessionsTests
+{
+    [Fact]
+    public void Reads_tmux_sessions()
+    {
+        var sessions = RemoteSessions.ParseTmux("1 3 lavoro\n0 1 0\n0 2 nome con spazi\n\n");
+        Assert.Equal(3, sessions.Count);
+        Assert.Equal(new RemoteSession(MultiplexerKind.Tmux, "lavoro", "lavoro", true, "3 finestre"), sessions[0]);
+        Assert.Equal(new RemoteSession(MultiplexerKind.Tmux, "0", "0", false, "1 finestra"), sessions[1]);
+        Assert.Equal("nome con spazi", sessions[2].Name);
+        Assert.False(sessions[2].CanManage);
+    }
+
+    [Fact]
+    public void Reads_screen_sessions()
+    {
+        const string output = "There are screens on:\n" +
+            "\t12345.pts-0.server\t(17/12/2026 10:00:00)\t(Detached)\n" +
+            "\t6789.backup\t(Attached)\n" +
+            "\t555.condivisa\t(Multi, attached)\n" +
+            "3 Sockets in /run/screen/S-utente.\n";
+        var sessions = RemoteSessions.ParseScreen(output);
+        Assert.Equal(3, sessions.Count);
+        Assert.Equal(new RemoteSession(MultiplexerKind.Screen, "12345.pts-0.server", "pts-0.server", false), sessions[0]);
+        Assert.True(sessions[1].Attached);
+        Assert.Equal("backup", sessions[1].Name);
+        Assert.True(sessions[2].Attached);
+        Assert.Empty(RemoteSessions.ParseScreen("No Sockets found in /run/screen/S-utente.\n"));
+    }
+
+    [Theory]
+    [InlineData(127, "", true)]
+    [InlineData(1, "tmux: Command not found.", true)]
+    [InlineData(127, "bash: tmux: comando non trovato", true)]
+    [InlineData(1, "no server running on /tmp/tmux-1000/default", false)]
+    [InlineData(1, "", false)]
+    [InlineData(0, "", false)]
+    [InlineData(null, "", false)]
+    public void Recognizes_a_missing_program(int? exitStatus, string error, bool missing) =>
+        Assert.Equal(missing, RemoteSessions.IsMissing(exitStatus, error));
+
+    [Theory]
+    [InlineData(0, "1 2 lavoro\n", "", true)]
+    [InlineData(0, "", "", true)]
+    [InlineData(1, "", "no server running on /tmp/tmux-1000/default", true)]
+    [InlineData(1, "", "error connecting to /tmp/tmux-1000/default (No such file or directory)", true)]
+    [InlineData(127, "", "sh: tmux: not found", false)]
+    // Riga di comando di uno switch: risponde, ma non è tmux.
+    [InlineData(0, "% Invalid input detected at '^' marker.", "", false)]
+    [InlineData(1, "", "syntax error, expecting command", false)]
+    public void Recognizes_tmux(int? exitStatus, string output, string error, bool present) =>
+        Assert.Equal(present, RemoteSessions.HasTmux(exitStatus, output, error));
+
+    [Theory]
+    [InlineData(1, "No Sockets found in /run/screen/S-utente.\n", "", true)]
+    [InlineData(1, "There is a screen on:\n\t1.a\t(Detached)\n1 Socket in /run/screen/S-utente.\n", "", true)]
+    [InlineData(127, "", "bash: screen: command not found", false)]
+    [InlineData(0, "% Invalid input detected", "", false)]
+    public void Recognizes_screen(int? exitStatus, string output, string error, bool present) =>
+        Assert.Equal(present, RemoteSessions.HasScreen(exitStatus, output, error));
+
+    [Fact]
+    public void Builds_commands()
+    {
+        var tmux = new RemoteSession(MultiplexerKind.Tmux, "lavoro", "lavoro", false);
+        var screen = new RemoteSession(MultiplexerKind.Screen, "6789.backup", "backup", true);
+        Assert.Equal("exec tmux new-session -A -s lavoro", RemoteSessions.Attach(tmux));
+        Assert.Equal("tmux kill-session -t =lavoro", RemoteSessions.Kill(tmux));
+        Assert.Equal("exec screen -x 6789.backup", RemoteSessions.Attach(screen));
+        Assert.Equal("screen -S 6789.backup -X quit", RemoteSessions.Kill(screen));
+        Assert.Equal("exec screen -S nuova", RemoteSessions.Create(MultiplexerKind.Screen, "nuova"));
+        Assert.Equal("Screen:backup", screen.Key);
+    }
+
+    [Theory]
+    [InlineData("lavoro", true)]
+    [InlineData("db_01.notte-2", true)]
+    [InlineData("", false)]
+    [InlineData("-x", false)]
+    [InlineData(".nascosta", false)]
+    [InlineData("a b", false)]
+    [InlineData("a;rm -rf /", false)]
+    [InlineData("$(id)", false)]
+    [InlineData("nome'quote", false)]
+    [InlineData("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", false)]
+    public void Accepts_only_simple_names(string name, bool valid)
+    {
+        Assert.Equal(valid, RemoteSessions.IsValidName(name));
+        if (!valid)
+        {
+            Assert.Throws<ArgumentException>(() => RemoteSessions.Create(MultiplexerKind.Tmux, name));
+        }
+    }
+
+    [Fact]
+    public void Never_builds_commands_for_unsafe_names()
+    {
+        var unsafeSession = new RemoteSession(MultiplexerKind.Tmux, "x; reboot", "x; reboot", false);
+        Assert.False(unsafeSession.CanManage);
+        Assert.Throws<ArgumentException>(() => RemoteSessions.Attach(unsafeSession));
+        Assert.Throws<ArgumentException>(() => RemoteSessions.Kill(unsafeSession));
+    }
+}
+
+public sealed class PasswordLineTests
+{
+    [Theory]
+    [InlineData("[sudo] password for utente: ", true)]
+    [InlineData("[sudo] password di utente:", true)]
+    [InlineData("Password:", true)]
+    [InlineData("Passwort: ", true)]
+    [InlineData("Contraseña:", true)]
+    [InlineData("utente@server:~$ echo password", false)]
+    [InlineData("utente@server:~$ ", false)]
+    [InlineData("Enter passphrase for key '/home/u/.ssh/id_ed25519':", false)]
+    [InlineData("", false)]
+    [InlineData(null, false)]
+    public void Recognizes_password_prompts(string? line, bool prompt) => Assert.Equal(prompt, PasswordLine.IsPrompt(line));
+}

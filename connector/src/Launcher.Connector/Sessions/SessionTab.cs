@@ -176,6 +176,27 @@ public sealed class SessionTab : TabItem, IAsyncDisposable
     /// <summary>La sessione ha preso il posto del pannello di avanzamento.</summary>
     public bool HasSession => _session is not null;
 
+    public ISessionView? Session => _session;
+
+    /// <summary>La connessione della scheda, quando il portale l'ha data.</summary>
+    public ConnectionInfo? Connection => _info;
+
+    /// <summary>Scheda principale di cui questa è una sessione tmux o screen (null se non è collegata).</summary>
+    public SessionTab? LinkedTo { get; private set; }
+
+    /// <summary>Sessione tmux o screen della scheda collegata.</summary>
+    public string? LinkKey { get; private set; }
+
+    /// <summary>Scheda collegata: icona del collegamento e nome della sessione accanto a quello dell'asset.</summary>
+    public void MarkLinked(SessionTab origin, string key, string name)
+    {
+        LinkedTo = origin;
+        LinkKey = key;
+        _icon.Text = "\uE71B";
+        _icon.ToolTip = $"Sessione sullo stesso collegamento di {origin.DisplayName}";
+        _title.Text = $"{origin.DisplayName} · {name}";
+    }
+
     /// <summary>Combinazione che chiude la scheda mentre si scrive nella sessione.</summary>
     public CloseTabKeys CloseKeys => _session?.CloseKeys ?? CloseTabKeys.CtrlW;
 

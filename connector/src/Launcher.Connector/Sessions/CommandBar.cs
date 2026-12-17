@@ -25,6 +25,9 @@ public sealed class SessionCommand(string glyph, string label, string toolTip, A
     public Func<bool>? IsChecked { get; init; }
 
     public IReadOnlyList<SessionCommand>? Menu { get; init; }
+
+    /// <summary>Elenco letto al momento (per esempio dal server) ogni volta che si apre il menu.</summary>
+    public Func<Task<IReadOnlyList<SessionCommand>>>? LoadMenu { get; init; }
 }
 
 public sealed record CommandGroup(string Title, IReadOnlyList<SessionCommand> Commands);
@@ -173,7 +176,7 @@ public sealed class CommandBar : Border
         {
             var label = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 3, 0, 0) };
             label.Children.Add(new TextBlock { Text = command.Label, FontSize = 11.5, MaxWidth = 92, TextTrimming = TextTrimming.CharacterEllipsis });
-            if (command.Menu is not null)
+            if (command.Menu is not null || command.LoadMenu is not null)
             {
                 label.Children.Add(new TextBlock { Style = (Style)Application.Current.FindResource("Icon"), Text = "", FontSize = 8, Margin = new Thickness(4, 1, 0, 0) });
             }
@@ -183,9 +186,13 @@ public sealed class CommandBar : Border
 
         button.Content = content;
         button.ToolTip = compact ? $"{command.Label}: {command.ToolTip}" : command.ToolTip;
-        button.Click += (_, _) =>
+        button.Click += async (_, _) =>
         {
-            if (command.Menu is { } menu)
+            if (command.LoadMenu is { } load)
+            {
+                await OpenLoadedMenuAsync(button, load);
+            }
+            else if (command.Menu is { } menu)
             {
                 OpenMenu(button, menu);
             }
@@ -199,27 +206,65 @@ public sealed class CommandBar : Border
         return button;
     }
 
+    private async Task OpenLoadedMenuAsync(ButtonBase button, Func<Task<IReadOnlyList<SessionCommand>>> load)
+    {
+        IReadOnlyList<SessionCommand> commands;
+        button.IsEnabled = false;
+        try
+        {
+            commands = await load();
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            Log.Warn("Elenco del menu non disponibile: " + ex.Message);
+            commands = [new SessionCommand("\uE783", "Elenco non disponibile", ex.Message) { CanExecute = () => false }];
+        }
+        finally
+        {
+            button.IsEnabled = true;
+        }
+
+        OpenMenu(button, commands);
+    }
+
     private void OpenMenu(ButtonBase button, IReadOnlyList<SessionCommand> commands)
     {
         var menu = new ContextMenu { PlacementTarget = button, Placement = PlacementMode.Bottom };
         foreach (var command in commands)
         {
-            var item = new MenuItem
-            {
-                Header = command.Label,
-                ToolTip = command.ToolTip,
-                Icon = Glyph(command.Glyph, 14),
-                IsEnabled = command.CanExecute?.Invoke() ?? true,
-            };
-            item.Click += (_, _) =>
-            {
-                command.Execute?.Invoke();
-                Refresh();
-            };
-            menu.Items.Add(item);
+            menu.Items.Add(MenuEntry(command));
         }
 
         menu.IsOpen = true;
+    }
+
+    /// <summary>Voce del menu; con <see cref="SessionCommand.Menu"/> apre un sottomenu.</summary>
+    private MenuItem MenuEntry(SessionCommand command)
+    {
+        var item = new MenuItem
+        {
+            // TextBlock: un "_" nel nome (es. di una sessione) non diventa un tasto di scelta rapida.
+            Header = new TextBlock { Text = command.Label },
+            ToolTip = command.ToolTip,
+            Icon = Glyph(command.Glyph, 14),
+            IsEnabled = command.CanExecute?.Invoke() ?? true,
+        };
+        if (command.Menu is { } children)
+        {
+            foreach (var child in children)
+            {
+                item.Items.Add(MenuEntry(child));
+            }
+
+            return item;
+        }
+
+        item.Click += (_, _) =>
+        {
+            command.Execute?.Invoke();
+            Refresh();
+        };
+        return item;
     }
 
     private static TextBlock Glyph(string glyph, double size) => new()
