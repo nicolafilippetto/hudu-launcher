@@ -34,6 +34,9 @@ public interface ISessionView : IAsyncDisposable
     /// <summary>Lo stato o i comandi disponibili sono cambiati.</summary>
     event Action? StateChanged;
 
+    /// <summary>Combinazione che chiude la scheda mentre si scrive nella sessione (vedi <see cref="CloseTabShortcut"/>).</summary>
+    CloseTabKeys CloseKeys => CloseTabKeys.CtrlW;
+
     Task StartAsync();
 }
 
@@ -172,6 +175,13 @@ public sealed class SessionTab : TabItem, IAsyncDisposable
 
     /// <summary>La sessione ha preso il posto del pannello di avanzamento.</summary>
     public bool HasSession => _session is not null;
+
+    /// <summary>Combinazione che chiude la scheda mentre si scrive nella sessione.</summary>
+    public CloseTabKeys CloseKeys => _session?.CloseKeys ?? CloseTabKeys.CtrlW;
+
+    /// <summary>L'elemento sta dentro la sessione (terminale, desktop remoto, pagina), non nella barra dei comandi.</summary>
+    public bool IsInSession(object? element) =>
+        element is Visual visual && _session?.View is { } view && (ReferenceEquals(view, visual) || view.IsAncestorOf(visual));
 
     public void ShowWarning(string message)
     {

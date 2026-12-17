@@ -115,6 +115,9 @@ public sealed class RdpSessionView : ISessionView
 
     public IReadOnlyList<CommandGroup> Commands { get; }
 
+    /// <summary>Tutti i tasti vanno al computer remoto: nessuna combinazione chiude la scheda dal desktop remoto.</summary>
+    public CloseTabKeys CloseKeys => CloseTabKeys.None;
+
     public event Action? StateChanged;
 
     /// <summary>La sessione è finita per scelta dell'utente (disconnessione o disconnetti/esci da Windows): la scheda si chiude.</summary>
