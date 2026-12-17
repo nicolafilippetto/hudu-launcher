@@ -963,3 +963,40 @@ public sealed class RdpLogonFailureTests
         Assert.False(RdpLogonFailure.NeedsAdministrator(RdpLogonFailure.FreshCredentialsRequired));
     }
 }
+
+public sealed class CloseTabShortcutTests
+{
+    [Theory]
+    // Fuori dalla sessione (barra dei comandi): Ctrl+W chiude sempre.
+    [InlineData(false, CloseTabKeys.CtrlW, true)]
+    [InlineData(false, CloseTabKeys.CtrlShiftW, true)]
+    [InlineData(false, CloseTabKeys.None, true)]
+    // Dentro la sessione: solo nelle pagine web; terminale e desktop remoto lo mandano al computer remoto.
+    [InlineData(true, CloseTabKeys.CtrlW, true)]
+    [InlineData(true, CloseTabKeys.CtrlShiftW, false)]
+    [InlineData(true, CloseTabKeys.None, false)]
+    public void Ctrl_w(bool fromSession, CloseTabKeys sessionKeys, bool closes) =>
+        Assert.Equal(closes, CloseTabShortcut.Closes(ctrl: true, shift: false, otherModifiers: false, fromSession, sessionKeys));
+
+    [Theory]
+    [InlineData(true, CloseTabKeys.CtrlShiftW, true)]
+    [InlineData(false, CloseTabKeys.CtrlShiftW, true)]
+    [InlineData(true, CloseTabKeys.CtrlW, false)]
+    [InlineData(true, CloseTabKeys.None, false)]
+    public void Ctrl_shift_w_closes_only_the_terminal(bool fromSession, CloseTabKeys sessionKeys, bool closes) =>
+        Assert.Equal(closes, CloseTabShortcut.Closes(ctrl: true, shift: true, otherModifiers: false, fromSession, sessionKeys));
+
+    [Theory]
+    // Senza Ctrl, oppure con Alt o il tasto Windows: mai.
+    [InlineData(false, false, false)]
+    [InlineData(false, true, false)]
+    [InlineData(true, false, true)]
+    [InlineData(true, true, true)]
+    public void Other_combinations_never_close(bool ctrl, bool shift, bool otherModifiers)
+    {
+        foreach (var keys in Enum.GetValues<CloseTabKeys>())
+        {
+            Assert.False(CloseTabShortcut.Closes(ctrl, shift, otherModifiers, fromSession: false, keys));
+        }
+    }
+}

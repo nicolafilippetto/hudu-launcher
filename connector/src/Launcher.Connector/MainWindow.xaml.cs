@@ -267,7 +267,11 @@ public partial class MainWindow : Window
                 await CloseTabAsync(other);
             }
         };
-        menu.Opened += (_, _) => others.IsEnabled = Tabs.Items.Count > 1;
+        menu.Opened += (_, _) =>
+        {
+            others.IsEnabled = Tabs.Items.Count > 1;
+            close.InputGestureText = tab.CloseKeys == CloseTabKeys.CtrlShiftW ? "Ctrl+Maiusc+W" : "Ctrl+W";
+        };
         menu.Items.Add(close);
         menu.Items.Add(others);
         return menu;
@@ -701,10 +705,27 @@ public partial class MainWindow : Window
         await tab.DisposeAsync();
     }
 
-    private void OnCloseTabCommand(object sender, ExecutedRoutedEventArgs e)
+    /// <summary>
+    /// Ctrl+W chiude la scheda, ma non mentre si scrive in un terminale o in un desktop remoto: lì il tasto va al
+    /// computer remoto. WebView2 passa al Launcher i tasti con Ctrl prima della pagina: segnarli come gestiti qui
+    /// vuol dire toglierli al terminale.
+    /// </summary>
+    private void OnWindowKeyDown(object sender, KeyEventArgs e)
     {
-        if (Tabs.SelectedItem is SessionTab tab)
+        if (e.Key != Key.W || Tabs.SelectedItem is not SessionTab tab)
         {
+            return;
+        }
+
+        var modifiers = Keyboard.Modifiers;
+        if (CloseTabShortcut.Closes(
+            ctrl: modifiers.HasFlag(ModifierKeys.Control),
+            shift: modifiers.HasFlag(ModifierKeys.Shift),
+            otherModifiers: (modifiers & (ModifierKeys.Alt | ModifierKeys.Windows)) != 0,
+            fromSession: tab.IsInSession(e.OriginalSource),
+            sessionKeys: tab.CloseKeys))
+        {
+            e.Handled = true;
             _ = CloseTabAsync(tab);
         }
     }

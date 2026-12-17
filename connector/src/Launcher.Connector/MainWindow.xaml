@@ -4,13 +4,8 @@
         Title="Hudu Launcher"
         Width="1280" Height="820" MinWidth="720" MinHeight="480"
         WindowStartupLocation="CenterScreen"
-        Icon="Assets/launcher.ico">
-    <Window.InputBindings>
-        <KeyBinding Key="W" Modifiers="Control" Command="{x:Static ApplicationCommands.Close}" />
-    </Window.InputBindings>
-    <Window.CommandBindings>
-        <CommandBinding Command="{x:Static ApplicationCommands.Close}" Executed="OnCloseTabCommand" />
-    </Window.CommandBindings>
+        Icon="Assets/launcher.ico"
+        KeyDown="OnWindowKeyDown">
 
     <Grid>
         <Grid.RowDefinitions>

@@ -94,6 +94,9 @@ public sealed class TerminalSessionView : ISessionView
 
     public IReadOnlyList<CommandGroup> Commands { get; }
 
+    /// <summary>Ctrl+W va al server (in bash e in molti editor cancella la parola): la scheda si chiude con Ctrl+Maiusc+W.</summary>
+    public CloseTabKeys CloseKeys => CloseTabKeys.CtrlShiftW;
+
     public event Action? StateChanged;
 
     private string Protocol => _kind == TerminalKind.Ssh ? "SSH" : "Telnet";

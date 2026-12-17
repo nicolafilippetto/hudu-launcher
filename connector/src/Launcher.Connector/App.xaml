@@ -59,7 +59,7 @@
             <Setter Property="Background" Value="Transparent" />
             <Setter Property="FontFamily" Value="{StaticResource IconFont}" />
             <Setter Property="FontSize" Value="9" />
-            <Setter Property="ToolTip" Value="Chiudi (Ctrl+W, clic con la rotellina)" />
+            <Setter Property="ToolTip" Value="Chiudi (Ctrl+W, nel terminale Ctrl+Maiusc+W; clic con la rotellina)" />
             <Setter Property="Focusable" Value="False" />
             <Setter Property="Template">
                 <Setter.Value>
