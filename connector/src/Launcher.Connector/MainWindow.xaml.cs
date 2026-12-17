@@ -254,8 +254,8 @@ public partial class MainWindow : Window, ITabHost
         return tab;
     }
 
-    /// <summary>Scheda collegata (sessione tmux o screen): subito dopo la principale e le sue altre collegate.</summary>
-    public void OpenLinked(ISessionView origin, string key, string name, Func<ISessionView> create)
+    /// <summary>Scheda collegata (sessione tmux o screen, file): subito dopo la principale e le sue altre collegate.</summary>
+    public void OpenLinked(ISessionView origin, string key, string name, Func<ISessionView> create, string? glyph = null)
     {
         var tabs = Tabs.Items.OfType<SessionTab>().ToList();
         if (tabs.FirstOrDefault(t => t.Session == origin) is not { } originTab)
@@ -276,7 +276,14 @@ public partial class MainWindow : Window, ITabHost
             tab.SetConnection(info);
         }
 
-        tab.MarkLinked(originTab, key, name);
+        if (glyph is null)
+        {
+            tab.MarkLinked(originTab, key, name);
+        }
+        else
+        {
+            tab.MarkLinked(originTab, key, name, glyph);
+        }
         var view = create();
         tab.ShowSession(view);
         _ = StartLinkedAsync(tab, view);
@@ -759,9 +766,12 @@ public partial class MainWindow : Window, ITabHost
         }
 
         var linked = Tabs.Items.OfType<SessionTab>().Where(t => t.LinkedTo == tab).ToList();
+        var sessions = linked.Any(t => t.Session is TerminalSessionView);
         if (askLinked && linked.Count > 0 && !Dialogs.Confirm(this, $"Chiudere anche le schede collegate a {tab.DisplayName}?",
-            (linked.Count == 1 ? "1 scheda collegata usa" : $"{linked.Count} schede collegate usano") +
-            " il collegamento di questa scheda e si chiudono con lei. Le sessioni restano attive sul server: si riaprono da Sessioni.",
+            (linked.Count == 1 ? "1 scheda collegata dipende" : $"{linked.Count} schede collegate dipendono") +
+            " da questa e si chiudono con lei." +
+            (sessions ? " Le sessioni tmux e screen restano attive sul server: si riaprono da Sessioni." : "") +
+            (linked.Any(t => t.Session is FileSessionView) ? " Un trasferimento di file in corso si interrompe." : ""),
             "Chiudi tutte"))
         {
             return;

@@ -15,7 +15,7 @@
 
 **Hudu Launcher** trasforma l'inventario di [Hudu](https://www.hudu.com) in un punto unico da cui
 aprire le connessioni remote: si cerca un server, un firewall o uno switch e con un clic si apre la
-sessione RDP, SSH, Telnet o web, già autenticata, anche dentro reti raggiungibili solo tramite un
+sessione RDP, SSH, Telnet, web o di trasferimento file, già autenticata, anche dentro reti raggiungibili solo tramite un
 jump host [RustDesk](https://rustdesk.com).
 
 Hudu resta l'unica fonte di verità: indirizzi, credenziali e documentazione si aggiornano lì, e il
@@ -50,6 +50,14 @@ Ogni connessione, e ogni credenziale consegnata, finisce nel registro accessi de
 - **Sessioni tmux e screen** dal pulsante Sessioni del terminale SSH: elenco delle sessioni sul
   server, nuove sessioni e chiusura. Ogni sessione si apre in una scheda collegata, sullo stesso
   collegamento SSH; chiudendo la scheda la sessione resta attiva sul server e si riaggancia.
+- **File via SFTP, SCP e FTP** in una scheda a due pannelli, PC e server: caricare e scaricare file e
+  cartelle (con i pulsanti o trascinando, anche da Esplora risorse), rinominare, eliminare, creare
+  cartelle e cambiare i permessi. Dal terminale SSH il pulsante **File** apre la scheda collegata
+  sullo stesso server. Con SFTP e SCP la modalità **Amministratore** opera con sudo e la password
+  dell'accesso, per copiare direttamente nelle cartelle di sistema. L'FTP usa FTPS se il dispositivo
+  lo offre e chiede conferma prima di collegarsi in chiaro; funziona solo in connessione diretta
+  (rete del cliente o VPN), perché apre una seconda connessione su porte scelte al momento, che il
+  tunnel RustDesk non può seguire.
 - **WinBox (MikroTik)** aperto dal Launcher verso il dispositivo, con utente e password di Hudu.
 - **Database Oracle**: il Launcher apre il tunnel e aggiunge la voce `HUDULAUNCHER_1` (poi `_2`…) in
   fondo al `tnsnames.ora` del tecnico, da scegliere nel proprio programma; la voce sparisce alla

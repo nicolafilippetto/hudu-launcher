@@ -820,8 +820,8 @@
     // ------------------------------------------------------------------ editor a schede
 
     var protocolIcons = { Rdp: "i-monitor", Ssh: "i-terminal", Telnet: "i-terminal", Http: "i-globe", Https: "i-globe",
-        Winbox: "i-router", Oracle: "i-database", Tcp: "i-cable" };
-    var defaultPorts = { Rdp: 3389, Ssh: 22, Telnet: 23, Http: 80, Https: 443, Winbox: 8291, Oracle: 1521 };
+        Winbox: "i-router", Oracle: "i-database", Tcp: "i-cable", Sftp: "i-folder", Scp: "i-folder", Ftp: "i-folder" };
+    var defaultPorts = { Rdp: 3389, Ssh: 22, Telnet: 23, Http: 80, Https: 443, Winbox: 8291, Oracle: 1521, Sftp: 22, Scp: 22, Ftp: 21 };
 
     function tabFor(panel) {
         return panel ? $('[data-tab="' + panel.getAttribute("data-panel") + '"]', dialogBody) : null;

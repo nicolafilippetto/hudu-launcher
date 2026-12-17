@@ -168,6 +168,10 @@
                 <input class="input mono" name="Port" value="@setting?.Port" inputmode="numeric" placeholder="@(primary?.Port > 0 ? primary.Port.ToString() : "")" autocomplete="off" data-port-input />
             </label>
         </div>
+        <div class="alert alert-info ftp-notice" data-for="Ftp">
+            <strong>FTP: solo connessione diretta</strong> (rete del cliente o VPN), anche dove c'è RustDesk. Per ogni elenco o file il dispositivo apre una seconda connessione su una porta che sceglie al momento, e il tunnel RustDesk inoltra solo porte decise in anticipo.
+            L'FTP manda utente e password in chiaro: il Launcher usa FTPS se il dispositivo lo offre e avvisa prima di collegarsi. Se il dispositivo ha SSH, meglio SFTP o SCP, che passano anche da RustDesk.
+        </div>
         <label class="field" data-for="Http Https">
             <span>Indirizzo delle pagine web</span>
             <select class="input mono" name="WebAddress">
@@ -180,8 +184,8 @@
             <p class="muted small">L'URL scritto a mano in precedenza (<span class="mono">@setting.WebUrl</span>) non si usa più e verrà tolto al salvataggio: l'indirizzo viene dall'FQDN dell'IPAM di Hudu (per un percorso o una porta, scrivere in Hudu l'indirizzo completo, es. https://vcenter.cliente.local/ui).</p>
         }
         <div class="grid grid-2">
-            <label class="field" data-for="Rdp Ssh Telnet Winbox Http Https Oracle">
-                <span data-for="Rdp Ssh Telnet Winbox">Credenziale (da Hudu, inviata al Launcher)</span>
+            <label class="field" data-for="Rdp Ssh Telnet Winbox Http Https Oracle Sftp Scp Ftp">
+                <span data-for="Rdp Ssh Telnet Winbox Sftp Scp Ftp">Credenziale (da Hudu, inviata al Launcher)</span>
                 <span data-for="Http Https">Credenziale proposta per "Accesso" (da Hudu)</span>
                 <span data-for="Oracle">Credenziale (da Hudu: si mostra solo l'utente, la password no)</span>
                 <select class="input" name="PasswordId">
@@ -261,14 +265,18 @@
                         }
                     </select>
                 </label>
+                <div class="alert alert-info ftp-notice" data-for="Ftp">
+                    <strong>FTP: solo connessione diretta</strong> (rete del cliente o VPN), anche dove c'è RustDesk. Per ogni elenco o file il dispositivo apre una seconda connessione su una porta che sceglie al momento, e il tunnel RustDesk inoltra solo porte decise in anticipo.
+                    L'FTP manda utente e password in chiaro: il Launcher usa FTPS se il dispositivo lo offre e avvisa prima di collegarsi. Se il dispositivo ha SSH, meglio SFTP o SCP, che passano anche da RustDesk.
+                </div>
                 <label class="field" data-for="Http Https">
                     <span>Nome per il browser (facoltativo)</span>
                     <input class="input mono" name="@(prefix)Address" value="@(extra.Url)" placeholder="@NameHint" list="name-list" spellcheck="false" />
                 </label>
             </div>
             <div class="grid grid-2">
-                <label class="field" data-for="Rdp Ssh Telnet Winbox Http Https Oracle">
-                    <span data-for="Rdp Ssh Telnet Winbox">Credenziale (da Hudu, inviata al Launcher)</span>
+                <label class="field" data-for="Rdp Ssh Telnet Winbox Http Https Oracle Sftp Scp Ftp">
+                    <span data-for="Rdp Ssh Telnet Winbox Sftp Scp Ftp">Credenziale (da Hudu, inviata al Launcher)</span>
                     <span data-for="Http Https">Credenziale proposta per "Accesso" (da Hudu)</span>
                     <span data-for="Oracle">Credenziale (da Hudu: si mostra solo l'utente, la password no)</span>
                     <select class="input" name="@(prefix)PasswordId">
@@ -354,14 +362,18 @@
                         }
                     </select>
                 </label>
+                <div class="alert alert-info ftp-notice" data-for="Ftp">
+                    <strong>FTP: solo connessione diretta</strong> (rete del cliente o VPN), anche dove c'è RustDesk. Per ogni elenco o file il dispositivo apre una seconda connessione su una porta che sceglie al momento, e il tunnel RustDesk inoltra solo porte decise in anticipo.
+                    L'FTP manda utente e password in chiaro: il Launcher usa FTPS se il dispositivo lo offre e avvisa prima di collegarsi. Se il dispositivo ha SSH, meglio SFTP o SCP, che passano anche da RustDesk.
+                </div>
                 <label class="field" data-for="Http Https">
                     <span>Nome per il browser (facoltativo)</span>
                     <input class="input mono" name="Console.Address" value="@(row?.Url)" placeholder="@(hudu?.Url ?? NameHint)" list="name-list" spellcheck="false" />
                 </label>
             </div>
             <div class="grid grid-2">
-                <label class="field" data-for="Rdp Ssh Telnet Winbox Http Https Oracle">
-                    <span data-for="Rdp Ssh Telnet Winbox">Credenziale (da Hudu, inviata al Launcher)</span>
+                <label class="field" data-for="Rdp Ssh Telnet Winbox Http Https Oracle Sftp Scp Ftp">
+                    <span data-for="Rdp Ssh Telnet Winbox Sftp Scp Ftp">Credenziale (da Hudu, inviata al Launcher)</span>
                     <span data-for="Http Https">Credenziale proposta per "Accesso" (da Hudu)</span>
                     <span data-for="Oracle">Credenziale (da Hudu: si mostra solo l'utente, la password no)</span>
                     <select class="input" name="Console.PasswordId">
@@ -439,14 +451,18 @@
                         }
                     </select>
                 </label>
+                <div class="alert alert-info ftp-notice" data-for="Ftp">
+                    <strong>FTP: solo connessione diretta</strong> (rete del cliente o VPN), anche dove c'è RustDesk. Per ogni elenco o file il dispositivo apre una seconda connessione su una porta che sceglie al momento, e il tunnel RustDesk inoltra solo porte decise in anticipo.
+                    L'FTP manda utente e password in chiaro: il Launcher usa FTPS se il dispositivo lo offre e avvisa prima di collegarsi. Se il dispositivo ha SSH, meglio SFTP o SCP, che passano anche da RustDesk.
+                </div>
                 <label class="field" data-for="Http Https">
                     <span>Nome per il browser (facoltativo)</span>
                     <input class="input mono" name="Extras[__i__].Address" value="@((string?)null)" placeholder="@NameHint" list="name-list" spellcheck="false" />
                 </label>
             </div>
             <div class="grid grid-2">
-                <label class="field" data-for="Rdp Ssh Telnet Winbox Http Https Oracle">
-                    <span data-for="Rdp Ssh Telnet Winbox">Credenziale (da Hudu, inviata al Launcher)</span>
+                <label class="field" data-for="Rdp Ssh Telnet Winbox Http Https Oracle Sftp Scp Ftp">
+                    <span data-for="Rdp Ssh Telnet Winbox Sftp Scp Ftp">Credenziale (da Hudu, inviata al Launcher)</span>
                     <span data-for="Http Https">Credenziale proposta per "Accesso" (da Hudu)</span>
                     <span data-for="Oracle">Credenziale (da Hudu: si mostra solo l'utente, la password no)</span>
                     <select class="input" name="Extras[__i__].PasswordId">

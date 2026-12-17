@@ -6,7 +6,7 @@ namespace Launcher.Connector.Sessions;
 
 /// <summary>
 /// Dal biglietto alla sessione: accesso 365, riscatto sul portale, tunnel RustDesk e apertura
-/// della scheda giusta (RDP, SSH, Telnet o web). Gestisce anche la cache d'emergenza offline.
+/// della scheda giusta (RDP, SSH, Telnet, file o web). Gestisce anche la cache d'emergenza offline.
 /// </summary>
 public sealed partial class ConnectionWorkflow(RustDeskTunnels tunnels, EntraAuth auth, OfflineCache offline)
 {
@@ -296,6 +296,7 @@ public sealed partial class ConnectionWorkflow(RustDeskTunnels tunnels, EntraAut
             ConnectionProtocol.Ssh => new TerminalSessionView(info, endpoint, TerminalKind.Ssh, _knownHosts, tunnels),
             ConnectionProtocol.Telnet => new TerminalSessionView(info, endpoint, TerminalKind.Telnet, _knownHosts, tunnels),
             ConnectionProtocol.Winbox or ConnectionProtocol.Oracle or ConnectionProtocol.Tcp => new ExternalSessionView(info, endpoint, _tns),
+            ConnectionProtocol.Sftp or ConnectionProtocol.Scp or ConnectionProtocol.Ftp => new FileSessionView(info, endpoint, _knownHosts, info.Protocol),
             _ when info.WebOrDefault.External => new WebSessionView(info, endpoint),
             _ => new BrowserSessionView(info, endpoint, _knownHosts, webLogin),
         };

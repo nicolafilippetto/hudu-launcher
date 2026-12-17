@@ -370,6 +370,8 @@ form.inline { display: inline-flex; margin: 0; }
 .alert-danger { background: var(--danger-bg); color: var(--danger); }
 .alert-warn { background: var(--warn-bg); color: var(--warn); }
 .alert-info { background: var(--info-bg); color: var(--text); }
+.ftp-notice { font-size: 13px; line-height: 1.45; }
+.ftp-notice strong { display: block; margin-bottom: 2px; }
 
 /* --- Asset --------------------------------------------------------------- */
 

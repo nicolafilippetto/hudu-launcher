@@ -370,7 +370,7 @@ public static class ApiEndpoints
             await audit.WriteAsync(new AuditEntry("launcher.outdated", email, Success: false, AssetId: asset.Asset.Id,
                 Details: $"Launcher {LauncherClients.VersionOf(http) ?? "precedente"} senza supporto per {Format.ProtocolName(connection.Protocol)}"), http, ct);
             return Results.Problem(
-                $"Le connessioni {Format.ProtocolName(connection.Protocol)} richiedono il Launcher {NewProtocolsVersion} o successivo: " +
+                $"Le connessioni {Format.ProtocolName(connection.Protocol)} richiedono il Launcher {MinimumLauncher(connection.Protocol)} o successivo: " +
                 "accetta l'aggiornamento proposto dal Launcher, poi rilancia la connessione dal portale.",
                 statusCode: StatusCodes.Status426UpgradeRequired);
         }
@@ -826,14 +826,25 @@ public static class ApiEndpoints
     /// <summary>Prima versione del Launcher che apre WinBox, Oracle e i tunnel TCP generici.</summary>
     public const string NewProtocolsVersion = "1.5.2";
 
+    /// <summary>Prima versione del Launcher con la scheda dei file (SFTP, SCP, FTP).</summary>
+    public const string FileProtocolsVersion = "1.6.6";
+
     /// <summary>
     /// I Launcher precedenti non conoscono i nuovi protocolli (non saprebbero leggere la risposta):
     /// per loro la connessione si rifiuta con 426, così il Launcher propone l'aggiornamento.
     /// </summary>
     public static bool LauncherSupports(string? version, ConnectionProtocol protocol) =>
-        protocol is not (ConnectionProtocol.Winbox or ConnectionProtocol.Oracle or ConnectionProtocol.Tcp)
+        MinimumLauncher(protocol) is not { } minimum
         // Anche le build di prova della stessa versione (1.5.2-ci.N) li conoscono già.
-        || LauncherVersion.Compare(version, NewProtocolsVersion + "-ci.0") >= 0;
+        || LauncherVersion.Compare(version, minimum + "-ci.0") >= 0;
+
+    /// <summary>Prima versione del Launcher che conosce il protocollo (null: tutte).</summary>
+    public static string? MinimumLauncher(ConnectionProtocol protocol) => protocol switch
+    {
+        ConnectionProtocol.Winbox or ConnectionProtocol.Oracle or ConnectionProtocol.Tcp => NewProtocolsVersion,
+        ConnectionProtocol.Sftp or ConnectionProtocol.Scp or ConnectionProtocol.Ftp => FileProtocolsVersion,
+        _ => null,
+    };
 
     private static string Describe(ResolvedConnection c, bool direct = false) =>
         $"{c.Protocol.ToString().ToLowerInvariant()}://{c.Host}:{c.Port} " + (direct ? "diretta" : $"via {c.GatewayPeerId}");

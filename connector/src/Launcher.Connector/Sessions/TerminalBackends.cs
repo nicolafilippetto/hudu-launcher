@@ -31,12 +31,15 @@ public interface ITerminalBackend : IDisposable
 /// Collegamento SSH condiviso tra una scheda e le sue schede collegate (sessioni tmux o screen): ognuna apre il
 /// suo terminale sullo stesso collegamento, senza un nuovo accesso. Si chiude quando nessuna lo usa più.
 /// </summary>
-public sealed class SshConnection(SshClient client, string password)
+public sealed class SshConnection(SshClient client, string user, string password)
 {
     private readonly object _lock = new();
     private int _users = 1;
 
     public SshClient Client => client;
+
+    /// <summary>Utente dell'accesso (quello del portale o quello scritto dal tecnico).</summary>
+    public string User => user;
 
     /// <summary>Password dell'accesso, anche per le schede collegate (che non rifanno l'accesso).</summary>
     public string Password => password;
@@ -180,12 +183,14 @@ public sealed class SshBackend(ConnectionInfo info, SessionEndpoint endpoint, Kn
                 SshAuthenticationException => new InvalidOperationException("Credenziali SSH rifiutate dal server."),
                 SshConnectionException { DisconnectReason: Renci.SshNet.Messages.Transport.DisconnectReason.HostKeyNotVerifiable } =>
                     new InvalidOperationException("Connessione annullata: chiave del server non accettata."),
+                SshException when ex.Message.Contains("Host key", StringComparison.OrdinalIgnoreCase) =>
+                    new InvalidOperationException("Connessione annullata: chiave del server non accettata."),
                 SocketException => new InvalidOperationException($"{endpoint.Host}:{endpoint.Port} non raggiungibile: " + ex.Message),
                 _ => new InvalidOperationException("Connessione SSH non riuscita: " + ex.Message),
             };
         }
 
-        return new SshConnection(client, password);
+        return new SshConnection(client, user, password);
     }
 
     private void OnError(object? sender, ExceptionEventArgs e) => Closed?.Invoke("Errore SSH: " + e.Exception.Message);
@@ -199,32 +204,7 @@ public sealed class SshBackend(ConnectionInfo info, SessionEndpoint endpoint, Kn
         }
     }
 
-    private bool ConfirmHostKey(string fingerprint)
-    {
-        var alias = info.HostKeyAlias;
-        var status = knownHosts.Check(alias, fingerprint);
-        if (status == HostKeyStatus.Trusted)
-        {
-            return true;
-        }
-
-        var accepted = Application.Current.Dispatcher.Invoke(() => status == HostKeyStatus.Unknown
-            ? Dialogs.Confirm(null, $"Prima connessione SSH a {info.Name}",
-                "Il server presenta questa chiave. Se la accetti viene ricordata e alle prossime connessioni " +
-                "il Launcher avvisa se dovesse cambiare.",
-                "Accetta e ricorda", "Annulla", DialogKind.Question, "SHA256:" + fingerprint)
-            : Dialogs.Confirm(null, $"La chiave SSH di {info.Name} è cambiata",
-                "Può essere una reinstallazione del server, ma anche un tentativo di intercettazione. " +
-                "Continua solo se il cambio è noto (chiedi a chi gestisce il server).",
-                "Accetta la nuova chiave", "Annulla", DialogKind.Security, "Nuova impronta: SHA256:" + fingerprint, confirmIsDefault: false));
-        if (accepted)
-        {
-            knownHosts.Trust(alias, fingerprint);
-            Log.Info($"Chiave SSH accettata per {alias}");
-        }
-
-        return accepted;
-    }
+    private bool ConfirmHostKey(string fingerprint) => TrustPrompts.HostKey(info, knownHosts, fingerprint);
 
     public void Send(string text)
     {

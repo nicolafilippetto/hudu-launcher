@@ -114,6 +114,8 @@ public static class ConnectionResolver
         ConnectionProtocol.Https => 443,
         ConnectionProtocol.Winbox => 8291,
         ConnectionProtocol.Oracle => 1521,
+        ConnectionProtocol.Sftp or ConnectionProtocol.Scp => 22,
+        ConnectionProtocol.Ftp => 21,
         _ => 0,
     };
 
@@ -127,6 +129,9 @@ public static class ConnectionResolver
         ConnectionProtocol.Winbox => "WinBox",
         ConnectionProtocol.Oracle => "Oracle",
         ConnectionProtocol.Tcp => "TCP",
+        ConnectionProtocol.Sftp => "SFTP",
+        ConnectionProtocol.Scp => "SCP",
+        ConnectionProtocol.Ftp => "FTP",
         _ => protocol.ToString(),
     };
 
@@ -471,6 +476,12 @@ public static class ConnectionResolver
         string? url = null, SavedOptions? options = null, bool directOnly = false, bool credentialOptional = false,
         IReadOnlySet<string>? huduHosts = null)
     {
+        // FTP: solo diretta, sempre. I dati viaggiano su una seconda connessione verso una porta scelta dal
+        // dispositivo a ogni trasferimento, e il tunnel RustDesk inoltra solo le porte decise in anticipo.
+        if (protocol == ConnectionProtocol.Ftp)
+        {
+            (gateway, gatewaySource, directOnly) = (null, null, true);
+        }
         var hostFromHudu = host is null || huduHosts is null || huduHosts.Contains(host);
         var issues = new List<string>();
         if (host is null)
@@ -520,7 +531,8 @@ public static class ConnectionResolver
         {
             issues.Add(passwordIssue);
         }
-        else if (password is null && personal is null && !credentialOptional && protocol is ConnectionProtocol.Rdp or ConnectionProtocol.Ssh or ConnectionProtocol.Telnet or ConnectionProtocol.Winbox && key == PrimaryKey)
+        else if (password is null && personal is null && !credentialOptional && protocol is ConnectionProtocol.Rdp or ConnectionProtocol.Ssh or ConnectionProtocol.Telnet or ConnectionProtocol.Winbox
+            or ConnectionProtocol.Sftp or ConnectionProtocol.Scp && key == PrimaryKey)
         {
             issues.Add("Nessuna credenziale associata");
         }

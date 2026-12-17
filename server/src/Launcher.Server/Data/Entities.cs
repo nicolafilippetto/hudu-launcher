@@ -14,6 +14,15 @@ public enum ConnectionProtocol
     Oracle = 7,
     /// <summary>Altro servizio TCP: il Launcher apre il tunnel e indica indirizzo e porta da usare.</summary>
     Tcp = 8,
+    /// <summary>File via SFTP: il Launcher apre la scheda dei file (PC e server affiancati).</summary>
+    Sftp = 9,
+    /// <summary>File via SCP, per i dispositivi senza SFTP: stessa scheda dei file.</summary>
+    Scp = 10,
+    /// <summary>
+    /// File via FTP: solo connessione diretta. Ogni trasferimento apre una seconda connessione su una porta
+    /// scelta dal dispositivo, che il tunnel RustDesk (una porta per regola) non può seguire.
+    /// </summary>
+    Ftp = 11,
 }
 
 /// <summary>Come si indica il database Oracle nella voce del tnsnames.ora.</summary>

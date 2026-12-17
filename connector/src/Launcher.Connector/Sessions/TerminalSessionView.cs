@@ -157,6 +157,10 @@ public sealed class TerminalSessionView : ISessionView
                         CanExecute = () => _state == SessionState.Connected,
                         LoadMenu = LoadSessionsAsync,
                     },
+                    new SessionCommand("\uE8B7", "File", "File del server e del PC in una scheda collegata (SFTP, o SCP se il server non ha SFTP): trasferimenti anche con sudo", OpenFiles)
+                    {
+                        CanExecute = () => _state == SessionState.Connected && Connection is not null,
+                    },
                 ]),
             }
             : [],
@@ -482,6 +486,25 @@ public sealed class TerminalSessionView : ISessionView
         var root = Root;
         (Window.GetWindow(_root) as ITabHost)?.OpenLinked(root, key, name, () =>
             new TerminalSessionView(_info, _endpoint, _kind, _knownHosts, _tunnels, root, key, startCommand, reconnectCommand));
+    }
+
+    // ------------------------------------------------------------------ file
+
+    /// <summary>
+    /// Scheda File collegata: stesso server, stesso accesso (anche se scritto dal tecnico). Apre collegamenti suoi:
+    /// SFTP e SCP non possono usare quello del terminale.
+    /// </summary>
+    private void OpenFiles()
+    {
+        if (Connection is not { } connection)
+        {
+            return;
+        }
+
+        var root = Root;
+        var login = (connection.User, connection.Password);
+        (Window.GetWindow(_root) as ITabHost)?.OpenLinked(root, "files", "File", () =>
+            new FileSessionView(_info, _endpoint, _knownHosts, ConnectionProtocol.Sftp, login), "\uE8B7");
     }
 
     private async Task KillAsync(RemoteSession session)

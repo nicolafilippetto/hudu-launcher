@@ -261,7 +261,7 @@ Royal TS e Remote Desktop Manager):
 Fatto:
 - prove con script PowerShell (tunnel RDP con login automatico, tunnel web) — riuscite;
 - portale web e API (`server/`), immagine Docker, test automatici;
-- Launcher per Windows (`connector/`) con RDP integrato, SSH/Telnet, web, installer per utente.
+- Launcher per Windows (`connector/`) con RDP integrato, SSH/Telnet, file (SFTP, SCP, FTP), web, installer per utente.
 
 Da fare:
 1. Prima installazione reale (vedi `docs/INSTALLAZIONE.md`) e collaudo del Launcher sui PC dei tecnici.
@@ -274,6 +274,6 @@ Da fare:
 ```
 docs/            documentazione di progetto
 server/          ASP.NET Core: portale, API, integrazioni Hudu e RustDesk, Docker
-connector/       WPF: gestore del protocollo, tunnel RustDesk, RDP/SSH/Telnet/web, installer
+connector/       WPF: gestore del protocollo, tunnel RustDesk, RDP/SSH/Telnet/file/web, installer
 .github/         pipeline di build e Dependabot
 ```

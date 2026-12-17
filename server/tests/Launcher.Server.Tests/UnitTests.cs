@@ -621,6 +621,35 @@ public sealed class ConnectionResolverTests
     }
 
     [Fact]
+    public void File_protocols_have_defaults_and_ftp_is_direct_only()
+    {
+        var ctx = Context(
+            company: new CompanySetting { CompanyId = 1, GatewayPeerId = "111" },
+            extras:
+            [
+                new ExtraConnection { Id = 1, AssetId = 100, Label = "File", Protocol = ConnectionProtocol.Sftp },
+                new ExtraConnection { Id = 2, AssetId = 100, Label = "Copia", Protocol = ConnectionProtocol.Scp },
+                new ExtraConnection { Id = 3, AssetId = 100, Label = "Log", Protocol = ConnectionProtocol.Ftp },
+                // Anche con un gateway scelto a mano l'FTP resta diretto.
+                new ExtraConnection { Id = 4, AssetId = 100, Label = "Log 2", Protocol = ConnectionProtocol.Ftp, GatewayPeerId = "888" },
+            ]);
+
+        var connections = ConnectionResolver.Resolve(Asset(), ctx).Connections.ToDictionary(c => c.Key);
+
+        Assert.Equal((22, true, false), (connections["extra:1"].Port, connections["extra:1"].CanConnect, connections["extra:1"].DirectOnly));
+        Assert.Equal((22, true), (connections["extra:2"].Port, connections["extra:2"].CanConnect));
+        foreach (var ftp in new[] { connections["extra:3"], connections["extra:4"] })
+        {
+            Assert.Equal(21, ftp.Port);
+            Assert.True(ftp.DirectOnly);
+            Assert.True(ftp.CanConnectDirect);
+            Assert.False(ftp.CanConnect);
+            Assert.Null(ftp.GatewayPeerId);
+            Assert.DoesNotContain("Nessun gateway RustDesk", ftp.Issues);
+        }
+    }
+
+    [Fact]
     public async Task Upgrade_to_connection_tabs_keeps_existing_options()
     {
         // Database della 1.5.1 con un asset che aveva opzioni RDP e web a livello di asset e una connessione aggiuntiva.
@@ -655,6 +684,11 @@ public sealed class ConnectionResolverTests
     [InlineData("1.5.2-ci.3", ConnectionProtocol.Tcp, true)]
     [InlineData("1.5.2", ConnectionProtocol.Winbox, true)]
     [InlineData("1.6.0", ConnectionProtocol.Oracle, true)]
+    [InlineData("1.6.5", ConnectionProtocol.Sftp, false)]
+    [InlineData("1.6.5", ConnectionProtocol.Ftp, false)]
+    [InlineData("1.6.6-ci.2", ConnectionProtocol.Scp, true)]
+    [InlineData("1.7.0", ConnectionProtocol.Ftp, true)]
+    [InlineData("1.6.5", ConnectionProtocol.Ssh, true)]
     public void Old_launchers_do_not_receive_new_protocols(string? version, ConnectionProtocol protocol, bool expected) =>
         Assert.Equal(expected, ApiEndpoints.LauncherSupports(version, protocol));
 

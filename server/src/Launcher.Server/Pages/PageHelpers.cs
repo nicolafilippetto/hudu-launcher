@@ -65,6 +65,7 @@ public static class Format
         ConnectionProtocol.Winbox => "i-router",
         ConnectionProtocol.Oracle => "i-database",
         ConnectionProtocol.Tcp => "i-cable",
+        ConnectionProtocol.Sftp or ConnectionProtocol.Scp or ConnectionProtocol.Ftp => "i-folder",
         _ => "i-globe",
     };
 
@@ -78,6 +79,9 @@ public static class Format
         ConnectionProtocol.Winbox => "WinBox (MikroTik)",
         ConnectionProtocol.Oracle => "Database Oracle",
         ConnectionProtocol.Tcp => "Altro (tunnel TCP)",
+        ConnectionProtocol.Sftp => "SFTP (file)",
+        ConnectionProtocol.Scp => "SCP (file)",
+        ConnectionProtocol.Ftp => "FTP (file, solo diretta)",
         _ => protocol.ToString(),
     };
 

@@ -140,6 +140,12 @@ public enum ConnectionProtocol
     Oracle,
     /// <summary>Altro servizio TCP: tunnel e indicazioni per collegare il programma del tecnico.</summary>
     Tcp,
+    /// <summary>File via SFTP: scheda a due pannelli (PC e server).</summary>
+    Sftp,
+    /// <summary>File via SCP, per i server e gli apparati senza SFTP.</summary>
+    Scp,
+    /// <summary>File via FTP (FTPS se il dispositivo lo offre): solo connessione diretta.</summary>
+    Ftp,
 }
 
 /// <summary>
