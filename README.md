@@ -41,11 +41,15 @@ Ogni connessione, e ogni credenziale consegnata, finisce nel registro accessi de
   unità, stampanti, sessione `/admin`, WebAuthn, audio, tasti di Windows).
 - **Barra dei comandi nelle schede**: riconnetti e disconnetti, Ctrl+Alt+Canc e altre combinazioni,
   digitazione del testo degli appunti, screenshot, zoom, adattamento alla finestra e sola
-  visualizzazione; nel terminale copia e incolla, zoom e salvataggio dell'output.
+  visualizzazione; nel terminale copia e incolla, zoom, salvataggio dell'output e la password
+  dell'accesso riscritta quando il server la chiede di nuovo (sudo, su…).
 - **SSH e Telnet** in un terminale con evidenziazione configurabile (errori, interfacce, IP, MAC,
   prompt degli apparati di rete) e verifica delle chiavi host. Il banner del server e gli avvisi
   dell'accesso (per esempio la password in scadenza) compaiono colorati all'inizio del terminale.
   Ctrl+W arriva al server (cancella la parola); la scheda del terminale si chiude con Ctrl+Maiusc+W.
+- **Sessioni tmux e screen** dal pulsante Sessioni del terminale SSH: elenco delle sessioni sul
+  server, nuove sessioni e chiusura. Ogni sessione si apre in una scheda collegata, sullo stesso
+  collegamento SSH; chiudendo la scheda la sessione resta attiva sul server e si riaggancia.
 - **WinBox (MikroTik)** aperto dal Launcher verso il dispositivo, con utente e password di Hudu.
 - **Database Oracle**: il Launcher apre il tunnel e aggiunge la voce `HUDULAUNCHER_1` (poi `_2`…) in
   fondo al `tnsnames.ora` del tecnico, da scegliere nel proprio programma; la voce sparisce alla

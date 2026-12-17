@@ -20,6 +20,59 @@ public static class ClipboardHelper
     }
 }
 
+/// <summary>Finestra per chiedere un testo, con il controllo prima di confermare.</summary>
+public static class TextPrompt
+{
+    /// <summary>Il testo scritto, o null se si annulla. <paramref name="validate"/> restituisce l'errore o null.</summary>
+    public static string? Ask(Window? owner, string title, string message, string initial, Func<string, string?> validate)
+    {
+        owner ??= Application.Current.MainWindow;
+        var window = new Window
+        {
+            Title = title,
+            Width = 420,
+            SizeToContent = SizeToContent.Height,
+            ResizeMode = ResizeMode.NoResize,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Owner = owner,
+            ShowInTaskbar = false,
+        };
+        var text = new TextBox { Text = initial, Margin = new Thickness(0, 8, 0, 6) };
+        var error = new TextBlock { TextWrapping = TextWrapping.Wrap, Foreground = System.Windows.Media.Brushes.IndianRed, Visibility = Visibility.Collapsed, Margin = new Thickness(0, 0, 0, 6) };
+        var ok = new Button { Content = "OK", IsDefault = true, Padding = new Thickness(16, 4, 16, 4), Margin = new Thickness(0, 8, 8, 0) };
+        var cancel = new Button { Content = "Annulla", IsCancel = true, Padding = new Thickness(16, 4, 16, 4), Margin = new Thickness(0, 8, 0, 0) };
+        ok.Click += (_, _) =>
+        {
+            if (validate(text.Text.Trim()) is { } message)
+            {
+                error.Text = message;
+                error.Visibility = Visibility.Visible;
+                text.Focus();
+                return;
+            }
+
+            window.DialogResult = true;
+        };
+
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
+        buttons.Children.Add(ok);
+        buttons.Children.Add(cancel);
+        var panel = new StackPanel { Margin = new Thickness(18) };
+        panel.Children.Add(new TextBlock { Text = message, TextWrapping = TextWrapping.Wrap });
+        panel.Children.Add(text);
+        panel.Children.Add(error);
+        panel.Children.Add(buttons);
+        window.Content = panel;
+        window.Loaded += (_, _) =>
+        {
+            text.Focus();
+            text.SelectAll();
+        };
+
+        return window.ShowDialog() == true ? text.Text.Trim() : null;
+    }
+}
+
 /// <summary>Finestra per chiedere utente e password quando il portale non ha una credenziale.</summary>
 public static class CredentialPrompt
 {
