@@ -58,6 +58,14 @@ Ogni connessione, e ogni credenziale consegnata, finisce nel registro accessi de
   lo offre e chiede conferma prima di collegarsi in chiaro; funziona solo in connessione diretta
   (rete del cliente o VPN), perché apre una seconda connessione su porte scelte al momento, che il
   tunnel RustDesk non può seguire.
+- **Connessione rapida senza portale** (pulsante **+** accanto alle schede): RDP, SSH, Telnet,
+  seriale, SFTP, SCP, FTP e pagine web verso un indirizzo scritto al momento, per la rete locale, la
+  VPN o un PC senza internet. Utente e password restano solo in memoria per quella sessione.
+- **Console seriale (COM)** per switch, router, firewall e UPS: la porta si sceglie da sola, senza
+  cercarla in Gestione dispositivi. Il Launcher preferisce il cavo console o l'adattatore USB-seriale
+  usato l'ultima volta (riconosciuto anche se Windows gli cambia numero), scarta porte che non sono
+  console (modem, Bluetooth, Intel AMT) e, se si collega il cavo con la finestra aperta, passa a
+  quello. Velocità e formato (8N1…) si ricordano; dalla barra si cambiano al volo e si invia il Break.
 - **WinBox (MikroTik)** aperto dal Launcher verso il dispositivo, con utente e password di Hudu.
 - **Database Oracle**: il Launcher apre il tunnel e aggiunge la voce `HUDULAUNCHER_1` (poi `_2`…) in
   fondo al `tnsnames.ora` del tecnico, da scegliere nel proprio programma; la voce sparisce alla
@@ -109,6 +117,8 @@ Ogni connessione, e ogni credenziale consegnata, finisce nel registro accessi de
 
 - La chiave API di Hudu resta sul server, cifrata; il codice blocca qualsiasi richiesta verso Hudu
   che non sia una lettura.
+- La connessione rapida (senza portale) non salva password: chi la usa scrive l'indirizzo e, se vuole,
+  utente e password, che restano solo in memoria. Si può spegnere con un criterio (`QuickConnect = 0`).
 - Le password non vengono salvate: si leggono al momento della connessione (per le pagine web solo
   quella scelta, al clic su Accesso) e non si possono copiare né dal portale né dal Launcher.
 - Ogni nuovo utente Microsoft 365 va approvato da un amministratore; gli utenti sono riconosciuti

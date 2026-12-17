@@ -42,6 +42,13 @@ public partial class MainWindow : Window, ITabHost
             }
         };
         Tabs.Items.Clear();
+        if (!ConnectorSettings.QuickConnectAllowed)
+        {
+            // Criterio QuickConnect = 0: si passa sempre dal portale.
+            QuickConnectButton.Visibility = Visibility.Collapsed;
+            QuickConnectHint.Visibility = Visibility.Collapsed;
+        }
+
         UpdateEmptyState();
         UpdateStatus();
         Closing += OnClosing;
@@ -646,7 +653,7 @@ public partial class MainWindow : Window, ITabHost
     }
 
     private static string Describe(ConnectionInfo info) =>
-        $"{info.Name} · {info.Company} — {info.Label} {info.Target.Host}:{info.Target.Port}";
+        $"{info.Name} · {info.Company} — {info.Label} {info.Address}";
 
     private void RenderOffline()
     {
@@ -818,6 +825,26 @@ public partial class MainWindow : Window, ITabHost
         var hasTabs = Tabs.Items.Count > 0;
         EmptyState.Visibility = hasTabs ? Visibility.Collapsed : Visibility.Visible;
         Tabs.Visibility = hasTabs ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void OnQuickConnectButtonLoaded(object sender, RoutedEventArgs e)
+    {
+        if (!ConnectorSettings.QuickConnectAllowed)
+        {
+            ((UIElement)sender).Visibility = Visibility.Collapsed;
+        }
+    }
+
+    /// <summary>Connessione rapida: indirizzo o porta seriale scritti dal tecnico, senza portale.</summary>
+    private void OnQuickConnect(object sender, RoutedEventArgs e)
+    {
+        if (!ConnectorSettings.QuickConnectAllowed || QuickConnectDialog.Show(this) is not { } info)
+        {
+            return;
+        }
+
+        var tab = NewTab();
+        _ = _workflow.RunLocalAsync(info, tab);
     }
 
     private void OnOpenPortal(object sender, RoutedEventArgs e)

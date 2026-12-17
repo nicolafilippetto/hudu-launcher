@@ -25,6 +25,11 @@
                                         Click="OnTabList" ToolTip="Tutte le connessioni aperte">
                                     <TextBlock Style="{StaticResource Icon}" Text="&#xE70D;" FontSize="10" />
                                 </Button>
+                                <Button DockPanel.Dock="Right" Style="{StaticResource RibbonButton}" Margin="6,0,0,2" Padding="8,4"
+                                        Click="OnQuickConnect" Loaded="OnQuickConnectButtonLoaded"
+                                        ToolTip="Connessione rapida: indirizzo o porta seriale, senza portale">
+                                    <TextBlock Style="{StaticResource Icon}" Text="&#xE710;" FontSize="12" />
+                                </Button>
                                 <ScrollViewer HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled"
                                               PreviewMouseWheel="OnTabStripWheel">
                                     <StackPanel Orientation="Horizontal" IsItemsHost="True" />
@@ -43,7 +48,17 @@
             <TextBlock Text="Nessuna connessione aperta" FontSize="20" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,16,0,6" />
             <TextBlock Style="{StaticResource Muted}" TextAlignment="Center"
                        Text="Scegli un server nel portale e premi il pulsante di connessione: si aprirà qui, già autenticato." />
-            <Button x:Name="OpenPortalButton" Content="Apri il portale" HorizontalAlignment="Center" Margin="0,18,0,0" Padding="18,6" Click="OnOpenPortal" />
+            <TextBlock x:Name="QuickConnectHint" Style="{StaticResource Muted}" TextAlignment="Center" Margin="0,6,0,0"
+                       Text="Senza portale (rete locale, VPN o cavo console) usa la connessione rapida." />
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,18,0,0">
+                <Button x:Name="OpenPortalButton" Content="Apri il portale" Padding="18,6" Click="OnOpenPortal" />
+                <Button x:Name="QuickConnectButton" Padding="18,6" Margin="10,0,0,0" Click="OnQuickConnect">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Style="{StaticResource Icon}" Text="&#xE710;" Margin="0,0,8,0" VerticalAlignment="Center" />
+                        <TextBlock Text="Connessione rapida" />
+                    </StackPanel>
+                </Button>
+            </StackPanel>
             <!-- Cache d'emergenza: connessioni dirette preparate dal portale, usabili senza internet -->
             <StackPanel x:Name="OfflinePanel" Margin="0,28,0,0" Visibility="Collapsed" />
         </StackPanel>

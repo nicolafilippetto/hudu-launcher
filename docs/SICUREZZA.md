@@ -104,6 +104,15 @@ server (se la licenza lo consente), rotazione periodica, alert sugli accessi API
   (predefinita 60 minuti): mai su disco, cancellate alla scadenza, chiudendo il Launcher o spegnendo il
   PC; un nuovo pacchetto sostituisce il precedente. Ogni preparazione e ogni asset consegnato sono nel
   registro (`offline.prepare`, `offline.redeem`).
+- **Connessione rapida** (senza portale): il tecnico scrive indirizzo o porta seriale e,
+  se vuole, utente e password; nessuna richiesta al portale, a Hudu o a RustDesk, e quindi nessuna
+  voce nel registro del portale (resta il registro locale del Launcher, senza password). Le password
+  restano solo in memoria per la scheda e non si salvano; si ricordano solo protocollo, adattatore
+  seriale e velocità (registro HKCU). Valgono le stesse protezioni delle altre connessioni: chiavi
+  host SSH verificate (con un nome proprio, separato da quelli del portale), FTPS prima dell'FTP in
+  chiaro, certificati web da confermare. Gli indirizzi web con utente e password e gli schemi diversi
+  da http/https sono rifiutati; il nome della porta seriale deve essere `COMn`. Gli amministratori la
+  spengono con il criterio `QuickConnect = 0` (HKCU o HKLM `Software\Policies\HuduLauncher`).
 - **Aggiornamenti del Launcher**: il portale distribuisce il Launcher incluso nella sua immagine, ma
   il Launcher installa un aggiornamento solo se il feed (con gli hash dei pacchetti) è firmato con la
   chiave ECDSA P-256 della pipeline, che esiste solo nei segreti di GitHub. Dalla 1.5.11 la pipeline

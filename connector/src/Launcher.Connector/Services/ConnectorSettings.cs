@@ -128,6 +128,40 @@ public static class ConnectorSettings
 
     public static void SaveTnsNamesPath(string? path) => SaveUserValue("TnsNamesPath", path);
 
+    /// <summary>
+    /// Connessione rapida (senza portale) permessa: l'amministratore la può spegnere con il criterio
+    /// <c>QuickConnect = 0</c>, per esempio dove si vuole che si passi sempre dal portale.
+    /// </summary>
+    public static bool QuickConnectAllowed => ParseFlag(ReadFrom("QuickConnect", policyOnly: true)) != false;
+
+    /// <summary>Ultimo protocollo scelto nella connessione rapida.</summary>
+    public static string? QuickConnectProtocol
+    {
+        get => ReadFrom("QuickConnectProtocol", policyOnly: false);
+        set => SaveUserValue("QuickConnectProtocol", value);
+    }
+
+    /// <summary>Ultimo adattatore seriale usato (identificativo del dispositivo, nessun dato personale).</summary>
+    public static string? SerialDevice
+    {
+        get => ReadFrom("SerialDevice", policyOnly: false);
+        set => SaveUserValue("SerialDevice", value);
+    }
+
+    /// <summary>Ultima porta COM usata, per i PC dove il dispositivo non si riconosce.</summary>
+    public static string? SerialPort
+    {
+        get => ReadFrom("SerialPort", policyOnly: false);
+        set => SaveUserValue("SerialPort", value);
+    }
+
+    /// <summary>Velocità e formato dell'ultima console seriale (es. "9600,8,None,1,None").</summary>
+    public static string? SerialFormat
+    {
+        get => ReadFrom("SerialFormat", policyOnly: false);
+        set => SaveUserValue("SerialFormat", value);
+    }
+
     /// <summary>Posizione, dimensione e stato della finestra principale (vedi <see cref="Core.WindowBounds"/>).</summary>
     public static string? WindowPlacement
     {

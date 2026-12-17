@@ -451,6 +451,7 @@ Chiave `HKCU\Software\Policies\HuduLauncher` (o `HKLM\...` per tutto il PC):
 | `WinboxPath` | Stringa | Percorso di `winbox.exe` per le connessioni MikroTik. Se manca, il Launcher lo chiede al tecnico alla prima connessione WinBox (e si cambia dalle impostazioni) |
 | `TnsNamesPath` | Stringa | `tnsnames.ora` in cui il Launcher aggiunge le voci `HUDULAUNCHER_n` per le connessioni Oracle. Deve essere modificabile dall'utente (non dentro `C:\Program Files`). Se manca, si chiede alla prima connessione Oracle |
 | `AutoStart` | Stringa | `1`: modalità in background sempre attiva (avvio all'accesso a Windows, accesso 365 e aggiornamenti preparati in anticipo); `0`: mai, il Launcher si apre solo dai link e si chiude con la finestra. Se manca, è attiva e il tecnico può spegnerla nelle impostazioni del Launcher |
+| `QuickConnect` | Stringa | `0`: niente connessione rapida (indirizzo o porta seriale scritti dal tecnico, senza portale): le connessioni partono solo dal portale. Se manca, è disponibile |
 
 ### Niente richiesta "Aprire hudulauncher?" nel browser
 

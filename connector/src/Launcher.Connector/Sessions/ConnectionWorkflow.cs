@@ -191,6 +191,29 @@ public sealed partial class ConnectionWorkflow(RustDeskTunnels tunnels, EntraAut
         }
     }
 
+    /// <summary>
+    /// Connessione rapida: indirizzo (o porta COM) scritto dal tecnico, senza portale, senza accesso 365 e
+    /// senza RustDesk. La password, se c'è, resta solo in memoria per questa scheda.
+    /// </summary>
+    public async Task RunLocalAsync(ConnectionInfo info, SessionTab tab)
+    {
+        try
+        {
+            tab.Progress.Step(ConnectStep.SignIn, "non serve, connessione rapida");
+            tab.Progress.Step(ConnectStep.Redeem, "non serve, connessione rapida");
+            Log.Info($"Connessione rapida: {info.Protocol} {info.Address}");
+            await StartSessionAsync(info, tab, tab.Cancellation);
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            Log.Error("Connessione rapida non riuscita", ex);
+            ShowFailure(tab, IsExpected(ex) ? ex.Message : "Errore imprevisto: " + ex.Message);
+        }
+    }
+
     private static bool IsExpected(Exception ex) =>
         ex is PortalException or Services.RustDeskException or ArgumentException or InvalidOperationException
             or IOException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException or HttpRequestException;
@@ -282,10 +305,15 @@ public sealed partial class ConnectionWorkflow(RustDeskTunnels tunnels, EntraAut
             tab.AttachTunnel(tunnel);
             endpoint = SessionEndpoint.ForTunnel(tunnel.LocalPort);
         }
+        else if (info.Protocol == ConnectionProtocol.Serial)
+        {
+            tab.Progress.Step(ConnectStep.Tunnel, $"non serve, porta seriale {info.Address}");
+            endpoint = SessionEndpoint.ForTarget(info.Target);
+        }
         else
         {
             // Diretta: il PC del tecnico raggiunge già il dispositivo (rete del cliente o VPN).
-            tab.Progress.Step(ConnectStep.Tunnel, $"non serve, connessione diretta a {info.Target.Host}:{info.Target.Port}");
+            tab.Progress.Step(ConnectStep.Tunnel, $"non serve, connessione diretta a {info.Address}");
             endpoint = SessionEndpoint.ForTarget(info.Target);
         }
 
@@ -295,6 +323,7 @@ public sealed partial class ConnectionWorkflow(RustDeskTunnels tunnels, EntraAut
             ConnectionProtocol.Rdp => new RdpSessionView(info, endpoint, tunnels, rdpHelp),
             ConnectionProtocol.Ssh => new TerminalSessionView(info, endpoint, TerminalKind.Ssh, _knownHosts, tunnels),
             ConnectionProtocol.Telnet => new TerminalSessionView(info, endpoint, TerminalKind.Telnet, _knownHosts, tunnels),
+            ConnectionProtocol.Serial => new TerminalSessionView(info, endpoint, TerminalKind.Serial, _knownHosts, tunnels),
             ConnectionProtocol.Winbox or ConnectionProtocol.Oracle or ConnectionProtocol.Tcp => new ExternalSessionView(info, endpoint, _tns),
             ConnectionProtocol.Sftp or ConnectionProtocol.Scp or ConnectionProtocol.Ftp => new FileSessionView(info, endpoint, _knownHosts, info.Protocol),
             _ when info.WebOrDefault.External => new WebSessionView(info, endpoint),

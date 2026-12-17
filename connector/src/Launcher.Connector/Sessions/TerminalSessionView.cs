@@ -1,7 +1,9 @@
+using System.Globalization;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
 using Launcher.Connector.Core;
+using Launcher.Connector.Core.Serial;
 using Launcher.Connector.Services;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.Wpf;
@@ -13,14 +15,16 @@ public enum TerminalKind
 {
     Ssh,
     Telnet,
+    Serial,
 }
 
-/// <summary>Terminale SSH/Telnet: xterm.js in WebView2, collegamento gestito dal Launcher.</summary>
+/// <summary>Terminale SSH, Telnet o seriale: xterm.js in WebView2, collegamento gestito dal Launcher.</summary>
 public sealed class TerminalSessionView : ISessionView
 {
     private const string VirtualHost = "launcher.terminal";
 
-    private readonly ConnectionInfo _info;
+    // Non readonly: sulla seriale la velocità si può cambiare dalla barra (e si riconnette).
+    private ConnectionInfo _info;
     private readonly SessionEndpoint _endpoint;
     private readonly TerminalKind _kind;
     private readonly KnownHosts _knownHosts;
@@ -118,7 +122,15 @@ public sealed class TerminalSessionView : ISessionView
 
     public event Action? StateChanged;
 
-    private string Protocol => _kind == TerminalKind.Ssh ? "SSH" : "Telnet";
+    /// <summary>La connessione con le impostazioni in uso (sulla seriale la velocità può cambiare).</summary>
+    public ConnectionInfo Info => _info;
+
+    private string Protocol => _kind switch
+    {
+        TerminalKind.Ssh => "SSH",
+        TerminalKind.Telnet => "Telnet",
+        _ => "seriale",
+    };
 
     /// <summary>Sessione tmux o screen di questa scheda collegata (null nella scheda principale).</summary>
     public string? LinkKey { get; }
@@ -147,6 +159,23 @@ public sealed class TerminalSessionView : ISessionView
                 CanExecute = () => _state == SessionState.Connected && !string.IsNullOrEmpty(_backend?.Password),
             },
         ]),
+        .. _kind == TerminalKind.Serial
+            ? new[]
+            {
+                new CommandGroup("Seriale",
+                [
+                    new SessionCommand("\uEC48", "Velocità", "Cambia la velocità della porta e la riapre: se compaiono caratteri strani, la velocità non è quella dell'apparato")
+                    {
+                        CanExecute = () => WebReady && !_connecting,
+                        LoadMenu = () => Task.FromResult(BaudMenu()),
+                    },
+                    new SessionCommand("\uE945", "Break", "Invia il segnale di interruzione (Break): serve, per esempio, a entrare nella modalità di recupero di alcuni apparati mentre si avviano", () => _ = SendBreakAsync())
+                    {
+                        CanExecute = () => _state == SessionState.Connected,
+                    },
+                ]),
+            }
+            : [],
         .. _kind == TerminalKind.Ssh
             ? new[]
             {
@@ -248,12 +277,17 @@ public sealed class TerminalSessionView : ISessionView
         // sessione tmux/screen, poi ci si riaggancia.
         var command = _started ? _reconnectCommand : _startCommand;
         _started = true;
-        var backend = _kind == TerminalKind.Ssh
-            ? (ITerminalBackend)new SshBackend(_info, _endpoint, _knownHosts, _origin?.Connection, command)
-            : new TelnetBackend(_info, _endpoint);
+        ITerminalBackend backend = _kind switch
+        {
+            TerminalKind.Ssh => new SshBackend(_info, _endpoint, _knownHosts, _origin?.Connection, command),
+            TerminalKind.Serial => new SerialBackend(_info),
+            _ => new TelnetBackend(_info, _endpoint),
+        };
         _backend = backend;
         SetStatus("Connessione in corso…", SessionState.Connecting);
-        WriteLine($"Connessione {Protocol} a {_info.Name} ({_info.Target.Host}:{_info.Target.Port}), {_info.Route}…");
+        WriteLine(_kind == TerminalKind.Serial
+            ? $"Apertura della porta {_info.Address}…"
+            : $"Connessione {Protocol} a {_info.Name} ({_info.Address}), {_info.Route}…");
 
         // Gli eventi di un collegamento sostituito non devono più arrivare al terminale.
         backend.DataReceived += data => _root.Dispatcher.BeginInvoke(() =>
@@ -278,6 +312,12 @@ public sealed class TerminalSessionView : ISessionView
             if (_backend == backend)
             {
                 SetStatus("Connesso", SessionState.Connected);
+                if (_kind == TerminalKind.Serial)
+                {
+                    // Molte console non scrivono niente finché non si preme Invio: il Launcher non lo preme da
+                    // solo (a un apparato in avvio arriverebbe una risposta non voluta).
+                    WriteLine("\u001b[90mPorta aperta. Se il prompt non compare premi Invio; se compaiono caratteri strani cambia la velocità dal pulsante Velocità.\u001b[0m");
+                }
             }
         }
         catch (OperationCanceledException)
@@ -486,6 +526,50 @@ public sealed class TerminalSessionView : ISessionView
         var root = Root;
         (Window.GetWindow(_root) as ITabHost)?.OpenLinked(root, key, name, () =>
             new TerminalSessionView(_info, _endpoint, _kind, _knownHosts, _tunnels, root, key, startCommand, reconnectCommand));
+    }
+
+    private IReadOnlyList<SessionCommand> BaudMenu()
+    {
+        if (_info.Serial is not { } current)
+        {
+            return [];
+        }
+
+        return SerialOptions.CommonBaudRates.Append(current.BaudRate).Distinct().Order()
+            .Select(rate => new SessionCommand(rate == current.BaudRate ? "\uE73E" : "", rate.ToString(CultureInfo.InvariantCulture), $"Riapre la porta a {rate} baud", () => ChangeBaudRate(rate)))
+            .ToList();
+    }
+
+    private void ChangeBaudRate(int rate)
+    {
+        if (_info.Serial is not { } current || current.BaudRate == rate)
+        {
+            return;
+        }
+
+        var options = current with { BaudRate = rate };
+        _info = _info with { Serial = options };
+        // Si ricorda per la prossima connessione rapida, come quando la si sceglie nella finestra.
+        ConnectorSettings.SerialFormat = options.ToSetting();
+        Log.Info($"Seriale {options.Port}: velocità cambiata in {options.Summary}");
+        _ = ConnectAsync();
+    }
+
+    private async Task SendBreakAsync()
+    {
+        if (_backend is SerialBackend serial)
+        {
+            try
+            {
+                await serial.SendBreakAsync();
+            }
+            catch (Exception ex) when (ex is IOException or InvalidOperationException or UnauthorizedAccessException)
+            {
+                WriteLine("\r\n\u001b[33mBreak non inviato: " + ex.Message + "\u001b[0m");
+            }
+        }
+
+        PostJson(new { type = "focus" });
     }
 
     // ------------------------------------------------------------------ file
