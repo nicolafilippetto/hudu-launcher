@@ -140,8 +140,21 @@ public static class ConnectorSettings
     /// </summary>
     public static bool LocalPasswordsAllowed => ParseFlag(ReadFrom("LocalPasswords", policyOnly: true)) != false;
 
-    /// <summary>File delle connessioni locali (cartelle e connessioni; password solo cifrate).</summary>
-    public static string LocalConnectionsFile => Path.Combine(DataDirectory, "connessioni.json");
+    /// <summary>
+    /// File delle connessioni locali (cartelle e connessioni; password solo cifrate), nei Documenti accanto alla
+    /// cassaforte delle credenziali personali: segue l'utente se i Documenti sono sincronizzati (OneDrive) o
+    /// reindirizzati. Senza cartella Documenti resta nei dati locali del Launcher.
+    /// </summary>
+    public static string LocalConnectionsFile
+    {
+        get
+        {
+            var documents = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+            return string.IsNullOrEmpty(documents)
+                ? Path.Combine(DataDirectory, "connessioni.json")
+                : Path.Combine(documents, "Hudu Launcher", "connessioni.json");
+        }
+    }
 
     /// <summary>Pannello delle connessioni aperto ("1") o chiuso ("0") e la sua larghezza.</summary>
     public static string? LocalPanel

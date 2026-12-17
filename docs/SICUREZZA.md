@@ -113,8 +113,9 @@ server (se la licenza lo consente), rotazione periodica, alert sugli accessi API
   chiaro, certificati web da confermare. Gli indirizzi web con utente e password e gli schemi diversi
   da http/https sono rifiutati; il nome della porta seriale deve essere `COMn`. Gli amministratori la
   spengono con il criterio `QuickConnect = 0` (HKCU o HKLM `Software\Policies\HuduLauncher`).
-- **Connessioni locali salvate**: cartelle e connessioni stanno in `%LOCALAPPDATA%\HuduLauncherData\connessioni.json`
-  (JSON leggibile: nomi, indirizzi, utenti, note). La password si salva solo se il tecnico spunta
+- **Connessioni locali salvate**: cartelle e connessioni stanno in `Documenti\Hudu Launcher\connessioni.json`,
+  accanto alla cassaforte delle credenziali personali (JSON leggibile: nomi, indirizzi, utenti, note): se i
+  Documenti sono sincronizzati con OneDrive o reindirizzati, le connessioni seguono il tecnico su un altro PC. La password si salva solo se il tecnico spunta
   "Ricorda la password", cifrata con **DPAPI** (ambito utente) e con l'Id della connessione come
   entropia: copiata in un'altra connessione, su un altro PC o in un altro profilo non si apre. Una
   password in chiaro trovata nel file viene scartata. Si decifra solo al momento di connettersi e resta
@@ -266,7 +267,10 @@ riguarda lo scambio di chiavi, non i certificati, che restano quelli attuali.
   altro utente), non da un programma che gira come lo stesso utente, che può chiedere a Windows di
   decifrarle (per questo le credenziali personali usano invece una chiave del portale). Sono pensate
   per il laboratorio e gli apparati senza portale; per le credenziali dei clienti usare il portale. Chi
-  vuole escluderle usa il criterio `LocalPasswords = 0`.
+  vuole escluderle usa il criterio `LocalPasswords = 0`. Le chiavi DPAPI dell'utente non viaggiano con i
+  Documenti: su un altro PC le password si decifrano solo con un profilo mobile (dominio con profili
+  mobili o AppData reindirizzata); altrimenti il Launcher lo segnala, le chiede al collegamento e si
+  salvano di nuovo da Modifica.
 - **FTP**: senza FTPS utente, password e file viaggiano in chiaro. Il Launcher chiede prima la
   cifratura (AUTH TLS, prima di mandare utente e password) e si collega in chiaro solo dopo la
   conferma del tecnico, con un avviso nella scheda; i certificati autofirmati degli apparati si
