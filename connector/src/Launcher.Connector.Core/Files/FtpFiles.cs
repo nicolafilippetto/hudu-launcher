@@ -9,14 +9,18 @@ namespace Launcher.Connector.Core.Files;
 
 /// <summary>
 /// Dispositivo FTP. <paramref name="TrustCertificate"/> decide sui certificati FTPS non validi (gli apparati
-/// li hanno quasi sempre autofirmati): riceve l'impronta SHA256 e il motivo.
+/// li hanno quasi sempre autofirmati): riceve l'impronta SHA256 e il motivo. <paramref name="AllowPlain"/>
+/// decide se collegarsi in chiaro quando la cifratura non c'è o non riesce: riceve il motivo, e la password
+/// a quel punto non è ancora partita.
 /// </summary>
-public sealed record FtpTarget(string Host, int Port, string? User, string? Password, Func<string, string, bool> TrustCertificate);
+public sealed record FtpTarget(string Host, int Port, string? User, string? Password,
+    Func<string, string, bool> TrustCertificate, Func<string, bool> AllowPlain);
 
 /// <summary>
-/// File via FTP, con FTPS quando il dispositivo lo offre (<see cref="IsEncrypted"/>). Se la cifratura non
-/// riesce (apparati vecchi con TLS superato) si collega in chiaro, come il tecnico ha già accettato; un
-/// certificato rifiutato dal tecnico invece chiude la connessione. Un comando alla volta: FTP non ne fa due insieme.
+/// File via FTP. Prima si chiede la cifratura (FTPS esplicito, AUTH TLS, prima di utente e password); se il
+/// dispositivo non la offre o non riesce (apparati vecchi con TLS superato) si chiede al tecnico se collegarsi
+/// in chiaro. Un certificato rifiutato dal tecnico chiude la connessione. Un comando alla volta: FTP non ne fa
+/// due insieme.
 /// </summary>
 public sealed class FtpFiles(FtpTarget target) : IRemoteFiles
 {
@@ -53,10 +57,15 @@ public sealed class FtpFiles(FtpTarget target) : IRemoteFiles
     {
         try
         {
-            _client = await ConnectAsync(FtpEncryptionMode.Auto, ct);
+            _client = await ConnectAsync(FtpEncryptionMode.Explicit, ct);
         }
-        catch (Exception ex) when (!_certificateRejected && IsTlsFailure(ex))
+        catch (Exception ex) when (!_certificateRejected && TlsProblem(ex) is { } problem)
         {
+            if (!target.AllowPlain(problem))
+            {
+                throw new RemoteFilesException("Connessione annullata: il dispositivo non offre una connessione cifrata.", ex);
+            }
+
             _client = await ConnectAsync(FtpEncryptionMode.None, ct);
         }
 
@@ -85,7 +94,7 @@ public sealed class FtpFiles(FtpTarget target) : IRemoteFiles
         catch (Exception ex)
         {
             await client.DisposeAsync();
-            if (ex is OperationCanceledException || (encryption == FtpEncryptionMode.Auto && !_certificateRejected && IsTlsFailure(ex)))
+            if (ex is OperationCanceledException || (encryption == FtpEncryptionMode.Explicit && !_certificateRejected && TlsProblem(ex) is not null))
             {
                 throw;
             }
@@ -129,22 +138,23 @@ public sealed class FtpFiles(FtpTarget target) : IRemoteFiles
         return problems.Count == 0 ? "non è valido" : string.Join(", inoltre ", problems);
     }
 
-    private static bool IsTlsFailure(Exception ex)
+    /// <summary>Perché la connessione cifrata non è riuscita; null se l'errore è un altro.</summary>
+    private static string? TlsProblem(Exception ex)
     {
         for (var current = ex; current is not null; current = current.InnerException)
         {
-            if (current is AuthenticationException && current is not InvalidCredentialException)
+            switch (current)
             {
-                return true;
-            }
-
-            if (current is FtpInvalidCertificateException)
-            {
-                return false;
+                case FtpInvalidCertificateException:
+                    return null;
+                case FtpSecurityNotAvailableException:
+                    return "Il dispositivo non offre FTPS (FTP cifrato).";
+                case AuthenticationException and not InvalidCredentialException:
+                    return "La cifratura (FTPS) non è riuscita: il dispositivo usa probabilmente una versione di TLS superata.";
             }
         }
 
-        return false;
+        return null;
     }
 
     public Task<IReadOnlyList<RemoteEntry>> ListAsync(string path, CancellationToken ct) =>

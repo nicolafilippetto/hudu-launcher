@@ -182,7 +182,7 @@ fissate per hash del commit e Dependabot propone gli aggiornamenti dopo 7 giorni
 | Cosa | Dove | Note |
 |---|---|---|
 | Librerie del portale (ASP.NET Core, EF Core, QRCoder) e `dotnet-ef` | NuGet `/server` | Stessa versione principale di .NET |
-| Librerie del Launcher (MSAL e broker WAM, WebView2, SSH.NET, Velopack) | NuGet `/connector` | MSAL e broker insieme; `vpk` della pipeline segue Velopack |
+| Librerie del Launcher (MSAL e broker WAM, WebView2, SSH.NET, FluentFTP, Velopack) | NuGet `/connector` | MSAL e broker insieme; `vpk` della pipeline segue Velopack |
 | Immagini Docker di compilazione ed esecuzione | Docker `/server` | Correzioni mensili di .NET e del sistema |
 | Azioni di GitHub | `/.github/workflows` | Fissate per hash |
 | Semgrep | pip `/.github/semgrep` | |
@@ -239,6 +239,14 @@ riguarda lo scambio di chiavi, non i certificati, che restano quelli attuali.
 - **Tecnico che vuole leggere una password**: il Launcher non mostra né copia le password, ma resta
   un controllo contro gli errori, non contro un tecnico deciso sul proprio PC (che ha i diritti sul
   processo del Launcher). Le letture restano tutte nel registro (`ticket.redeem`, `web.login`).
+- **Trasferimento file con sudo** (SFTP e SCP, modalità Amministratore): la password dell'accesso
+  va a `sudo -S` nell'input del comando, mai nella riga di comando; i percorsi viaggiano in base64 e
+  non diventano mai codice di shell. Il file da caricare passa da una cartella temporanea privata
+  dell'utente (`mktemp -d`), cancellata subito dopo. Funziona solo dove l'utente può già usare sudo.
+- **FTP**: senza FTPS utente, password e file viaggiano in chiaro. Il Launcher chiede prima la
+  cifratura (AUTH TLS, prima di mandare utente e password) e si collega in chiaro solo dopo la
+  conferma del tecnico, con un avviso nella scheda; i certificati autofirmati degli apparati si
+  accettano una volta e si controllano alle connessioni successive, come le chiavi SSH.
 - Un codice MFA resta valido nella sua finestra di ~30 secondi.
 - **Credenziali personali**: proteggono dal furto del file (un infostealer che copia i Documenti
   non ha la chiave), non da chi controlla la sessione del tecnico mentre è connesso: con il token

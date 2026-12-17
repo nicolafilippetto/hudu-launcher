@@ -140,6 +140,7 @@ public sealed class SessionTab : TabItem, IAsyncDisposable
             ConnectionProtocol.Winbox => "\uE839",
             ConnectionProtocol.Oracle => "\uE8F1",
             ConnectionProtocol.Tcp => "\uE71B",
+            ConnectionProtocol.Sftp or ConnectionProtocol.Scp or ConnectionProtocol.Ftp => "\uE8B7",
             _ => "\uE774",
         };
         UpdateState();
@@ -181,18 +182,18 @@ public sealed class SessionTab : TabItem, IAsyncDisposable
     /// <summary>La connessione della scheda, quando il portale l'ha data.</summary>
     public ConnectionInfo? Connection => _info;
 
-    /// <summary>Scheda principale di cui questa è una sessione tmux o screen (null se non è collegata).</summary>
+    /// <summary>Scheda principale di cui questa è una sessione tmux o screen, o i file (null se non è collegata).</summary>
     public SessionTab? LinkedTo { get; private set; }
 
     /// <summary>Sessione tmux o screen della scheda collegata.</summary>
     public string? LinkKey { get; private set; }
 
-    /// <summary>Scheda collegata: icona del collegamento e nome della sessione accanto a quello dell'asset.</summary>
-    public void MarkLinked(SessionTab origin, string key, string name)
+    /// <summary>Scheda collegata: icona del collegamento (o della cartella) e nome della sessione accanto a quello dell'asset.</summary>
+    public void MarkLinked(SessionTab origin, string key, string name, string glyph = "\uE71B")
     {
         LinkedTo = origin;
         LinkKey = key;
-        _icon.Text = "\uE71B";
+        _icon.Text = glyph;
         _icon.ToolTip = $"Sessione sullo stesso collegamento di {origin.DisplayName}";
         _title.Text = $"{origin.DisplayName} · {name}";
     }
