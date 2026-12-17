@@ -137,6 +137,7 @@ public sealed class SessionTab : TabItem, IAsyncDisposable
         {
             ConnectionProtocol.Rdp => "\uE7F4",
             ConnectionProtocol.Ssh or ConnectionProtocol.Telnet => "\uE756",
+            ConnectionProtocol.Serial => "\uE88E",
             ConnectionProtocol.Winbox => "\uE839",
             ConnectionProtocol.Oracle => "\uE8F1",
             ConnectionProtocol.Tcp => "\uE71B",
@@ -229,9 +230,10 @@ public sealed class SessionTab : TabItem, IAsyncDisposable
             _ => ConnectingBrush,
         };
 
-        if (_info is { } info)
+        // Sulla seriale la velocità si può cambiare durante la sessione: si mostra quella in uso.
+        if (((_session as TerminalSessionView)?.Info ?? _info) is { } info)
         {
-            var target = $"{info.Label} {info.Target.Host}:{info.Target.Port} · {info.Route}";
+            var target = $"{info.Label} {info.Address} · {info.Route}";
             ToolTip = $"{info.Name} — {info.Company}\n{target}\n{status}";
             _bar.SetInfo($"{info.Name} · {info.Company}", $"{target} · {status}");
         }

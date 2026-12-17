@@ -146,6 +146,8 @@ public enum ConnectionProtocol
     Scp,
     /// <summary>File via FTP (FTPS se il dispositivo lo offre): solo connessione diretta.</summary>
     Ftp,
+    /// <summary>Console su porta seriale (COM) del PC: solo connessione rapida, il portale non la usa.</summary>
+    Serial,
 }
 
 /// <summary>
@@ -177,7 +179,8 @@ public sealed record ConnectionInfo(
     WebOptions? Web = null,
     WebLoginInfo? WebLogin = null,
     DatabaseInfo? Database = null,
-    PersonalCredentialRef? PersonalCredential = null)
+    PersonalCredentialRef? PersonalCredential = null,
+    Serial.SerialOptions? Serial = null)
 {
     public bool IsDirect => Gateway is null;
 
@@ -191,7 +194,10 @@ public sealed record ConnectionInfo(
     public string PageHost => Uri.TryCreate(WebOrDefault.Url, UriKind.Absolute, out var url) ? url.Host.Trim('[', ']') : Target.Host;
 
     /// <summary>Descrizione del percorso, per i testi della scheda.</summary>
-    public string Route => Gateway is null ? "connessione diretta" : $"tramite RustDesk {Gateway.Id}";
+    public string Route => Serial is not null ? "porta seriale" : Gateway is null ? "connessione diretta" : $"tramite RustDesk {Gateway.Id}";
+
+    /// <summary>Indirizzo e porta, o la porta COM con velocità e formato.</summary>
+    public string Address => Serial is { } serial ? $"{serial.Port} {serial.Summary}" : $"{Target.Host}:{Target.Port}";
 }
 
 /// <summary>Pacchetto della cache offline: connessioni dirette valide per <see cref="ValidSeconds"/>.</summary>
@@ -302,8 +308,14 @@ public sealed class PortalClient(HttpClient http, Uri portal)
         }
 
         using var response = await SendAsync(request, ct);
-        return await response.Content.ReadFromJsonAsync<OfflineBundle>(Json, ct)
+        var bundle = await response.Content.ReadFromJsonAsync<OfflineBundle>(Json, ct)
             ?? throw new PortalException("Risposta del portale non valida.");
+        foreach (var connection in bundle.Connections)
+        {
+            FromPortal(connection);
+        }
+
+        return bundle;
     }
 
     /// <summary>
@@ -359,9 +371,18 @@ public sealed class PortalClient(HttpClient http, Uri portal)
         }
 
         using var response = await SendAsync(request, ct);
-        return await response.Content.ReadFromJsonAsync<ConnectionInfo>(Json, ct)
-            ?? throw new PortalException("Risposta del portale non valida.");
+        return FromPortal(await response.Content.ReadFromJsonAsync<ConnectionInfo>(Json, ct)
+            ?? throw new PortalException("Risposta del portale non valida."));
     }
+
+    /// <summary>
+    /// La porta seriale è solo della connessione rapida: una risposta del portale che la chiede (portale
+    /// manomesso o versione sconosciuta) non apre niente sul PC del tecnico.
+    /// </summary>
+    public static ConnectionInfo FromPortal(ConnectionInfo info) =>
+        info.Protocol == ConnectionProtocol.Serial || info.Serial is not null
+            ? throw new PortalException("Il portale ha chiesto una connessione seriale: si aprono solo dalla connessione rapida.")
+            : info;
 
     /// <summary>
     /// Segnala al portale che il biglietto è arrivato al Launcher, così resta valido per il tempo
