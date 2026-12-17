@@ -117,13 +117,39 @@ server (se la licenza lo consente), rotazione periodica, alert sugli accessi API
   accanto alla cassaforte delle credenziali personali (JSON leggibile: nomi, indirizzi, utenti, note): se i
   Documenti sono sincronizzati con OneDrive o reindirizzati, le connessioni seguono il tecnico su un altro PC. La password si salva solo se il tecnico spunta
   "Ricorda la password", cifrata con **DPAPI** (ambito utente) e con l'Id della connessione come
-  entropia: copiata in un'altra connessione, su un altro PC o in un altro profilo non si apre. Una
+  entropia: copiata in un'altra connessione, su un altro PC o in un altro profilo non si apre. Se il
+  tecnico sceglie nelle Impostazioni la **chiave del portale**, la password si cifra invece con
+  AES-256-GCM e una chiave derivata (HKDF-SHA256, scopo dedicato) da quella della cassaforte personale,
+  che il portale dà solo al token Microsoft 365 dell'utente (`/api/connector/personal/key`, stesso
+  controllo e stesso registro delle credenziali personali; serve che siano attive nel portale).
+  Identificativo della cassaforte e Id della connessione sono dati autenticati: la password non si
+  sposta su un'altra connessione né su un altro utente. Vale su ogni PC dell'utente, la chiave resta in
+  memoria solo il tempo di cifrare o decifrare, e se non arriva la password non si salva (nessun
+  ripiego silenzioso su DPAPI). Le password già salvate restano nel modo in cui sono state salvate. Una
   password in chiaro trovata nel file viene scartata. Si decifra solo al momento di connettersi e resta
   in memoria per la scheda; i duplicati non copiano la password. Il file si scrive su un temporaneo e
   si sostituisce tenendo la copia precedente (`.bak`); un file illeggibile non si sovrascrive, si mette
   da parte e si riparte dalla copia; un file di un Launcher più recente si usa in sola lettura. Le
   connessioni del portale non finiscono mai in questo file. Con `QuickConnect = 0` il file non si legge
   nemmeno; con `LocalPasswords = 0` le password non si salvano.
+- **Preferiti e recenti del portale nel pannello**: il Launcher chiede `POST /api/connector/connections`
+  con il token Microsoft 365 dell'utente (stessa autorizzazione delle altre chiamate del Launcher,
+  limite di richieste personale). Il portale risponde solo con nomi (asset, cliente, protocollo) degli
+  asset che l'utente vede, già filtrati dai suoi gruppi: nessun indirizzo, gateway o credenziale.
+  L'elenco resta in memoria, mai nel file delle connessioni. Il doppio clic apre il portale nel browser
+  sull'asset e il tecnico si collega da lì come sempre: nessuna nuova strada per ottenere credenziali.
+  Il token si chiede in modo silenzioso; la finestra di accesso compare solo su richiesta del tecnico.
+- **Esportazione e importazione delle connessioni locali**: senza password il file (`.hlconn`) è JSON
+  leggibile e non contiene né le password cifrate né le date d'uso. Con le password il tecnico sceglie
+  una frase (almeno 12 caratteri, scritta due volte) e **tutto** il contenuto (cartelle, indirizzi,
+  utenti, note e password) è cifrato con AES-256-GCM; la chiave viene dalla frase con PBKDF2-SHA256 a
+  600.000 passaggi e sale casuale. Formato e parametri della derivazione sono dati autenticati: un
+  file modificato, o con i parametri abbassati, non si apre (in importazione si accettano da 100.000 a
+  5.000.000 passaggi). All'importazione ogni elemento riceve un Id nuovo, il contenuto finisce in una
+  cartella nuova (niente si sovrascrive), le stesse regole del file locale scartano ciò che non è valido
+  e le password si cifrano di nuovo come quelle del PC (Windows o portale). Con `LocalPasswords = 0`
+  le password non si esportano né si importano. La frase non si recupera: va comunicata a parte, mai
+  insieme al file.
 - **Aggiornamenti del Launcher**: il portale distribuisce il Launcher incluso nella sua immagine, ma
   il Launcher installa un aggiornamento solo se il feed (con gli hash dei pacchetti) è firmato con la
   chiave ECDSA P-256 della pipeline, che esiste solo nei segreti di GitHub. Dalla 1.5.11 la pipeline
@@ -270,7 +296,12 @@ riguarda lo scambio di chiavi, non i certificati, che restano quelli attuali.
   vuole escluderle usa il criterio `LocalPasswords = 0`. Le chiavi DPAPI dell'utente non viaggiano con i
   Documenti: su un altro PC le password si decifrano solo con un profilo mobile (dominio con profili
   mobili o AppData reindirizzata); altrimenti il Launcher lo segnala, le chiede al collegamento e si
-  salvano di nuovo da Modifica.
+  salvano di nuovo da Modifica. Con la chiave del portale valgono su ogni PC e un programma dell'utente
+  non le apre da solo, ma vale quanto detto per le credenziali personali: chi controlla la sessione del
+  tecnico mentre il token è valido può chiedere la chiave al portale.
+- **File esportati con password**: la protezione è la frase. Una frase debole si indovina offline (i
+  600.000 passaggi rallentano, non impediscono): usare una frase lunga e cancellare il file dopo
+  l'importazione.
 - **FTP**: senza FTPS utente, password e file viaggiano in chiaro. Il Launcher chiede prima la
   cifratura (AUTH TLS, prima di mandare utente e password) e si collega in chiaro solo dopo la
   conferma del tecnico, con un avviso nella scheda; i certificati autofirmati degli apparati si

@@ -261,6 +261,47 @@ public sealed partial class ConnectionWorkflow
         }
     }
 
+    /// <summary>Portale delle impostazioni, solo in https (le connessioni locali non lo chiedono mai da un link).</summary>
+    public static Uri? ConfiguredPortal => PortalClient.TryNormalizePortalUrl(ConnectorSettings.PortalUrl) is { Scheme: "https" } url ? url : null;
+
+    /// <summary>
+    /// Chiave del portale per le password delle connessioni locali (la stessa della cassaforte personale, da
+    /// cui il Core ne deriva una diversa). Resta in memoria solo per <paramref name="work"/>, poi si azzera.
+    /// </summary>
+    public async Task<T> WithLocalKeyAsync<T>(IntPtr window, Func<string, byte[], T> work, CancellationToken ct)
+    {
+        var url = ConfiguredPortal ?? throw new PortalException("Indica il portale (https) nelle Impostazioni per usare la sua chiave.");
+        var portal = new PortalClient(Http, url);
+        var token = await PersonalTokenAsync(portal, window, interactive: true, ct)
+            ?? throw new PortalException("Accesso a Microsoft 365 non riuscito.");
+        var vault = await portal.GetPersonalKeyAsync(token, ct);
+        var key = Convert.FromBase64String(vault.Key);
+        try
+        {
+            return work(vault.VaultId, key);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(key);
+        }
+    }
+
+    /// <summary>
+    /// Preferiti e recenti del portale per l'albero (solo nomi). Senza <paramref name="interactive"/> usa solo
+    /// l'accesso 365 già fatto: null se serve chiederlo, o se il portale non è configurato.
+    /// </summary>
+    public async Task<(Uri Portal, PortalConnections Items)?> PortalConnectionsAsync(IntPtr window, bool interactive, CancellationToken ct)
+    {
+        if (ConfiguredPortal is not { } url)
+        {
+            return null;
+        }
+
+        var portal = new PortalClient(Http, url);
+        var token = await PersonalTokenAsync(portal, window, interactive, ct);
+        return token is null ? null : (url, await portal.GetLauncherConnectionsAsync(token, ct));
+    }
+
     private async Task<string?> PersonalTokenAsync(PortalClient portal, IntPtr window, bool interactive, CancellationToken ct)
     {
         var config = await ConfigForAsync(portal, ct);

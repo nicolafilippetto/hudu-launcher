@@ -11,7 +11,8 @@ namespace Launcher.Connector.Sessions;
 /// <summary>
 /// Pannello delle connessioni locali, a sinistra delle schede come nei client più diffusi: cartelle e
 /// connessioni in un albero, ricerca, doppio clic (o Invio) per connettersi, menu con il tasto destro, F2 per
-/// rinominare, Canc per eliminare e trascinamento per spostare nelle cartelle.
+/// rinominare, Canc per eliminare e trascinamento per spostare nelle cartelle. Sotto, i preferiti e i recenti
+/// del portale (solo nomi, si aprono nel portale), ed esportazione e importazione delle connessioni locali.
 /// </summary>
 public sealed class LocalConnectionsPanel : Border
 {
@@ -19,6 +20,7 @@ public sealed class LocalConnectionsPanel : Border
 
     private readonly LocalConnectionStore _store;
     private readonly Action<LocalConnection> _connect;
+    private readonly PortalSource? _portal;
     private readonly TextBox _search = new() { Margin = new Thickness(8, 0, 8, 6), VerticalContentAlignment = VerticalAlignment.Center };
     private readonly TextBlock _searchHint = new() { Text = "Cerca", Opacity = 0.5, IsHitTestVisible = false, Margin = new Thickness(13, 0, 0, 6), VerticalAlignment = VerticalAlignment.Center };
     private readonly TreeView _tree = new() { BorderThickness = new Thickness(0), Background = Brushes.Transparent, AllowDrop = true };
@@ -39,10 +41,21 @@ public sealed class LocalConnectionsPanel : Border
     private int _quietChanges;
     private Point? _dragStart;
 
-    public LocalConnectionsPanel(LocalConnectionStore store, Action<LocalConnection> connect)
+    // Portale: in memoria, mai nel file. Null finché non si carica; nascosto se il portale non ha l'elenco.
+    private (Uri Portal, PortalConnections Items)? _portalData;
+    private string? _portalState;
+    private bool _portalLoading;
+    private bool _portalHidden;
+    private DateTimeOffset _portalLoadedAt;
+    private readonly HashSet<string> _portalExpanded = [Favorites];
+    private const string Favorites = "favorites";
+    private const string Recent = "recent";
+
+    public LocalConnectionsPanel(LocalConnectionStore store, Action<LocalConnection> connect, PortalSource? portal = null)
     {
         _store = store;
         _connect = connect;
+        _portal = portal;
         BorderThickness = new Thickness(0, 0, 1, 0);
         BorderBrush = SystemColors.ActiveBorderBrush;
 
@@ -50,6 +63,7 @@ public sealed class LocalConnectionsPanel : Border
         var buttons = new StackPanel { Orientation = Orientation.Horizontal };
         buttons.Children.Add(HeaderButton("\uE710", "Nuova connessione", () => NewConnection(SelectedFolder())));
         buttons.Children.Add(HeaderButton("\uE8F4", "Nuova cartella", () => NewFolder(SelectedFolder())));
+        buttons.Children.Add(MoreButton());
         DockPanel.SetDock(buttons, Dock.Right);
         header.Children.Add(buttons);
         header.Children.Add(new TextBlock { Text = "Connessioni", FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
@@ -80,11 +94,17 @@ public sealed class LocalConnectionsPanel : Border
                 _connect(match);
                 e.Handled = true;
             }
+            else if (e.Key == Key.Enter && _tree.Items.OfType<TreeViewItem>().Select(i => i.Tag).OfType<PortalEntry>().FirstOrDefault() is { } entry)
+            {
+                OpenPortal(entry);
+                e.Handled = true;
+            }
         };
 
-        var body = new Grid();
-        body.Children.Add(_tree);
+        var body = new DockPanel();
+        DockPanel.SetDock(_empty, Dock.Top);
         body.Children.Add(_empty);
+        body.Children.Add(_tree);
 
         var layout = new DockPanel();
         DockPanel.SetDock(header, Dock.Top);
@@ -108,7 +128,7 @@ public sealed class LocalConnectionsPanel : Border
         };
         _tree.MouseRightButtonUp += (_, e) =>
         {
-            OpenMenu(ItemAt(e.OriginalSource)?.Tag as Node);
+            OpenMenu(ItemAt(e.OriginalSource)?.Tag);
             e.Handled = true;
         };
         _tree.PreviewMouseLeftButtonDown += (_, e) => _dragStart = ItemAt(e.OriginalSource) is null ? null : e.GetPosition(_tree);
@@ -127,6 +147,17 @@ public sealed class LocalConnectionsPanel : Border
             Render();
         });
         Render();
+
+        // Preferiti del portale con l'accesso 365 già fatto (mai una finestra di accesso all'avvio).
+        var loaded = false;
+        Loaded += (_, _) =>
+        {
+            if (!loaded)
+            {
+                loaded = true;
+                _ = LoadPortalAsync(interactive: false);
+            }
+        };
     }
 
     /// <summary>Porta il cursore nella ricerca (Ctrl+F nel pannello, o dalla finestra).</summary>
@@ -137,6 +168,10 @@ public sealed class LocalConnectionsPanel : Border
     }
 
     private sealed record Node(Guid Id, bool IsFolder);
+
+    private sealed record PortalGroup(string Kind);
+
+    private sealed record PortalEntry(PortalAssetItem Item);
 
     // ------------------------------------------------------------------ albero
 
@@ -156,10 +191,16 @@ public sealed class LocalConnectionsPanel : Border
                 {
                     _tree.Items.Add(ConnectionItem(connection, book.PathOf(connection.FolderId)));
                 }
+
+                foreach (var item in SearchPortal(query))
+                {
+                    _tree.Items.Add(PortalItem(item, "Portale · " + item.Company));
+                }
             }
             else
             {
                 AddChildren(_tree.Items, book, null, 0);
+                AddPortal(_tree.Items);
             }
 
             _empty.Visibility = book.Connections.Count == 0 && book.Folders.Count == 0 && query.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -228,6 +269,169 @@ public sealed class LocalConnectionsPanel : Border
 
         row.Children.Add(text);
         return row;
+    }
+
+    // ------------------------------------------------------------------ portale
+
+    private bool ShowPortal => _portal is not null && !_portalHidden && PortalSource.Configured;
+
+    private void AddPortal(ItemCollection items)
+    {
+        if (!ShowPortal)
+        {
+            return;
+        }
+
+        AddPortalGroup(items, Favorites, "Portale · Preferiti", _portalData?.Items.Favorites);
+        AddPortalGroup(items, Recent, "Portale · Recenti", _portalData?.Items.Recent);
+    }
+
+    private void AddPortalGroup(ItemCollection items, string kind, string title, IReadOnlyList<PortalAssetItem>? entries)
+    {
+        var group = new TreeViewItem
+        {
+            Header = Row("\uE774", title, _portalLoading ? "Caricamento…" : null),
+            Tag = new PortalGroup(kind),
+            IsExpanded = _portalExpanded.Contains(kind),
+            ToolTip = "Dal portale, solo i nomi: un doppio clic apre l'asset nel portale e ti colleghi da lì, come sempre.",
+        };
+        if (entries is null || _portalState is not null)
+        {
+            group.Items.Add(new TreeViewItem
+            {
+                Header = new TextBlock { Text = _portalState ?? "Doppio clic per caricare", Opacity = 0.6, FontSize = 11, TextWrapping = TextWrapping.Wrap },
+                Tag = new PortalGroup(kind),
+            });
+        }
+        else if (entries.Count == 0)
+        {
+            group.Items.Add(new TreeViewItem
+            {
+                Header = new TextBlock { Text = kind == Favorites ? "Nessun preferito: aggiungili con la stella nel portale." : "Nessuna connessione recente.", Opacity = 0.6, FontSize = 11, TextWrapping = TextWrapping.Wrap },
+                Focusable = false,
+            });
+        }
+        else
+        {
+            foreach (var entry in entries)
+            {
+                group.Items.Add(PortalItem(entry, entry.Company));
+            }
+        }
+
+        group.Expanded += (_, e) => RememberPortalExpanded(e, kind, expanded: true);
+        group.Collapsed += (_, e) => RememberPortalExpanded(e, kind, expanded: false);
+        items.Add(group);
+    }
+
+    private static TreeViewItem PortalItem(PortalAssetItem item, string detail)
+    {
+        var glyph = Enum.TryParse<ConnectionProtocol>(item.Protocol, ignoreCase: true, out var protocol) ? QuickConnectDialog.Glyph(protocol) : "\uE774";
+        return new TreeViewItem
+        {
+            Header = Row(glyph, item.Name, detail),
+            Tag = new PortalEntry(item),
+            ToolTip = $"{item.Name}\n{item.Company}\n\nSi apre nel portale: collegati da lì.",
+        };
+    }
+
+    private IEnumerable<PortalAssetItem> SearchPortal(string query)
+    {
+        if (!ShowPortal || _portalData is not { } data)
+        {
+            return [];
+        }
+
+        var words = query.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        return data.Items.Favorites.Concat(data.Items.Recent)
+            .DistinctBy(i => i.AssetId)
+            .Where(i => words.All(w => i.Name.Contains(w, StringComparison.CurrentCultureIgnoreCase) || i.Company.Contains(w, StringComparison.CurrentCultureIgnoreCase)))
+            .OrderBy(i => i.Name, StringComparer.CurrentCultureIgnoreCase);
+    }
+
+    private void RememberPortalExpanded(RoutedEventArgs e, string kind, bool expanded)
+    {
+        if (!ReferenceEquals(e.OriginalSource, e.Source) || _rendering)
+        {
+            return;
+        }
+
+        if (expanded)
+        {
+            _portalExpanded.Add(kind);
+
+            // Recenti che cambiano con l'uso: si ricaricano se l'elenco ha qualche minuto.
+            if (_portalData is not null && DateTimeOffset.Now - _portalLoadedAt > TimeSpan.FromMinutes(2))
+            {
+                _ = LoadPortalAsync(interactive: false);
+            }
+        }
+        else
+        {
+            _portalExpanded.Remove(kind);
+        }
+    }
+
+    /// <summary>
+    /// Carica preferiti e recenti. Senza <paramref name="interactive"/> usa solo l'accesso 365 già fatto; con,
+    /// può chiedere l'accesso (solo su richiesta del tecnico: doppio clic o Aggiorna).
+    /// </summary>
+    private async Task LoadPortalAsync(bool interactive)
+    {
+        if (_portal is null || !PortalSource.Configured || _portalLoading)
+        {
+            return;
+        }
+
+        _portalLoading = true;
+        Render();
+        try
+        {
+            var data = await _portal.LoadAsync(interactive, CancellationToken.None);
+            if (data is null)
+            {
+                // Accesso 365 da fare: l'elenco già caricato (se c'è) resta.
+                _portalState = _portalData is null ? "Doppio clic per accedere con Microsoft 365" : null;
+            }
+            else
+            {
+                _portalData = data;
+                _portalLoadedAt = DateTimeOffset.Now;
+                _portalState = null;
+            }
+        }
+        catch (PortalException ex) when (ex.StatusCode == 404)
+        {
+            // Portale senza l'elenco per il Launcher (versione precedente): la sezione non si mostra.
+            Log.Info("Il portale non fornisce preferiti e recenti al Launcher");
+            _portalHidden = true;
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            Log.Warn("Preferiti del portale non caricati: " + ex.Message);
+            if (_portalData is null)
+            {
+                _portalState = "Non caricati: " + ex.Message + " Doppio clic per riprovare.";
+            }
+
+            if (interactive)
+            {
+                Dialogs.Show(Window.GetWindow(this), "Portale", "Preferiti e recenti non caricati: " + ex.Message, DialogKind.Warning);
+            }
+        }
+        finally
+        {
+            _portalLoading = false;
+            Render();
+        }
+    }
+
+    private void OpenPortal(PortalEntry entry)
+    {
+        if (_portalData is { } data)
+        {
+            PortalSource.Open(data.Portal, entry.Item);
+        }
     }
 
     private void RememberExpanded(RoutedEventArgs e, Guid folder, bool expanded)
@@ -306,10 +510,20 @@ public sealed class LocalConnectionsPanel : Border
 
     private void OnDoubleClick(object sender, MouseButtonEventArgs e)
     {
-        if (ItemAt(e.OriginalSource)?.Tag is Node { IsFolder: false } node && _store.Book.Connection(node.Id) is { } connection)
+        switch (ItemAt(e.OriginalSource)?.Tag)
         {
-            e.Handled = true;
-            _connect(connection);
+            case Node { IsFolder: false } node when _store.Book.Connection(node.Id) is { } connection:
+                e.Handled = true;
+                _connect(connection);
+                break;
+            case PortalEntry entry:
+                e.Handled = true;
+                OpenPortal(entry);
+                break;
+            case PortalGroup when _portalData is null || _portalState is not null:
+                e.Handled = true;
+                _ = LoadPortalAsync(interactive: true);
+                break;
         }
     }
 
@@ -320,6 +534,9 @@ public sealed class LocalConnectionsPanel : Border
         {
             case Key.Enter when node is { IsFolder: false } && _store.Book.Connection(node.Id) is { } connection:
                 _connect(connection);
+                break;
+            case Key.Enter when (_tree.SelectedItem as TreeViewItem)?.Tag is PortalEntry entry:
+                OpenPortal(entry);
                 break;
             case Key.F2 when node is not null:
                 Rename(node);
@@ -337,11 +554,21 @@ public sealed class LocalConnectionsPanel : Border
         e.Handled = true;
     }
 
-    private void OpenMenu(Node? node)
+    private void OpenMenu(object? tag)
     {
         var canEdit = !_store.ReadOnly;
         var menu = new ContextMenu { PlacementTarget = _tree };
-        if (node is { IsFolder: false } && _store.Book.Connection(node.Id) is { } connection)
+        var node = tag as Node;
+        if (tag is PortalEntry entry)
+        {
+            menu.Items.Add(MenuItem("\uE8A7", "Apri nel portale", () => OpenPortal(entry), bold: true));
+            menu.Items.Add(MenuItem("\uE72C", "Aggiorna dal portale", () => _ = LoadPortalAsync(interactive: true)));
+        }
+        else if (tag is PortalGroup)
+        {
+            menu.Items.Add(MenuItem("\uE72C", "Aggiorna dal portale", () => _ = LoadPortalAsync(interactive: true)));
+        }
+        else if (node is { IsFolder: false } && _store.Book.Connection(node.Id) is { } connection)
         {
             menu.Items.Add(MenuItem("\uE768", "Connetti", () => _connect(connection), bold: true));
             menu.Items.Add(new Separator());
@@ -357,6 +584,8 @@ public sealed class LocalConnectionsPanel : Border
             menu.Items.Add(new Separator());
             menu.Items.Add(MenuItem("\uE8AC", "Rinomina…\tF2", () => Rename(node), enabled: canEdit));
             menu.Items.Add(MenuItem("\uE74D", "Elimina cartella…\tCanc", () => Delete(node), enabled: canEdit));
+            menu.Items.Add(new Separator());
+            menu.Items.Add(MenuItem("\uEDE1", "Esporta questa cartella…", () => _ = ExportAsync(node.Id)));
         }
         else
         {
@@ -534,7 +763,7 @@ public sealed class LocalConnectionsPanel : Border
             _store.Update(change);
             return true;
         }
-        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or LocalExportException)
         {
             Dialogs.Show(Window.GetWindow(this), "Modifica non riuscita", ex.Message, DialogKind.Warning);
             if (render)
@@ -543,6 +772,240 @@ public sealed class LocalConnectionsPanel : Border
             }
 
             return false;
+        }
+    }
+
+    // ------------------------------------------------------------------ esporta e importa
+
+    private Button MoreButton()
+    {
+        var button = new Button
+        {
+            Style = (Style)Application.Current.FindResource("RibbonButton"),
+            Content = new TextBlock { Style = (Style)Application.Current.FindResource("Icon"), Text = "\uE712", FontSize = 13 },
+            ToolTip = "Altro",
+            Padding = new Thickness(6, 4, 6, 4),
+        };
+        button.Click += (_, _) =>
+        {
+            var menu = new ContextMenu { PlacementTarget = button, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
+            menu.Items.Add(MenuItem("\uEDE1", "Esporta tutte le connessioni…", () => _ = ExportAsync(null), enabled: _store.Book.Connections.Count > 0));
+            menu.Items.Add(MenuItem("\uE8B5", "Importa connessioni…", () => _ = ImportAsync(), enabled: !_store.ReadOnly));
+            if (ShowPortal)
+            {
+                menu.Items.Add(new Separator());
+                menu.Items.Add(MenuItem("\uE72C", "Aggiorna preferiti e recenti del portale", () => _ = LoadPortalAsync(interactive: true)));
+            }
+
+            menu.IsOpen = true;
+        };
+        return button;
+    }
+
+    /// <summary>
+    /// Esporta tutto o una cartella. Le password escono solo se il tecnico lo sceglie, e allora tutto il file è
+    /// cifrato con la sua frase; quelle che non si decifrano su questo PC restano fuori (con un avviso).
+    /// </summary>
+    private async Task ExportAsync(Guid? folder)
+    {
+        var owner = Window.GetWindow(this);
+        LocalConnectionBook selected;
+        try
+        {
+            selected = LocalConnectionExport.Select(_store.Book, folder);
+        }
+        catch (LocalExportException ex)
+        {
+            Dialogs.Show(owner, "Esportazione", ex.Message, DialogKind.Warning);
+            return;
+        }
+
+        if (selected.Connections.Count == 0 && selected.Folders.Count == 0)
+        {
+            Dialogs.Show(owner, "Esportazione", "Non c'è niente da esportare.");
+            return;
+        }
+
+        var what = folder is null ? "Tutte le connessioni" : $"Cartella \"{_store.Book.PathOf(folder)}\"";
+        var withPassword = ConnectorSettings.LocalPasswordsAllowed ? selected.Connections.Count(c => c.HasPassword) : 0;
+        if (LocalExportDialogs.AskExport(owner, what, selected.Connections.Count, withPassword) is not { } choice)
+        {
+            return;
+        }
+
+        var save = new Microsoft.Win32.SaveFileDialog
+        {
+            Title = "Esporta connessioni",
+            Filter = $"Connessioni Hudu Launcher (*{LocalConnectionExport.Extension})|*{LocalConnectionExport.Extension}",
+            DefaultExt = LocalConnectionExport.Extension,
+            AddExtension = true,
+            FileName = "connessioni-" + DateTime.Now.ToString("yyyyMMdd", System.Globalization.CultureInfo.InvariantCulture) + LocalConnectionExport.Extension,
+            InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
+        };
+        if (save.ShowDialog(owner) != true)
+        {
+            return;
+        }
+
+        Cursor = Cursors.Wait;
+        try
+        {
+            IReadOnlyDictionary<Guid, string>? passwords = null;
+            if (choice.IncludePasswords)
+            {
+                var opened = await _store.Secrets.UnprotectAsync(selected.Connections, CancellationToken.None);
+                if (opened.Unreadable.Count > 0 && !Dialogs.Confirm(owner, "Esportazione",
+                        $"{opened.Unreadable.Count} password non si possono leggere su questo PC e non saranno nel file. {opened.Problem}\n\nEsportare lo stesso?",
+                        "Esporta", kind: DialogKind.Warning))
+                {
+                    return;
+                }
+
+                passwords = opened.Passwords;
+            }
+
+            // La derivazione della chiave dalla frase è lenta di proposito: fuori dal thread della finestra.
+            var text = await Task.Run(() => LocalConnectionExport.Create(selected, passwords, choice.Passphrase));
+            await File.WriteAllTextAsync(save.FileName, text);
+            Log.Info($"Connessioni locali esportate: {selected.Connections.Count}" + (passwords is null ? " senza password" : $", {passwords.Count} password cifrate con frase"));
+            Dialogs.Show(owner, "Esportazione completata",
+                $"Esportate {selected.Connections.Count} connessioni in {Path.GetFileName(save.FileName)}." +
+                (passwords is null ? " Nessuna password nel file." : $" {passwords.Count} password, tutto cifrato con la frase."));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or LocalExportException or PortalException)
+        {
+            Log.Error("Esportazione non riuscita", ex);
+            Dialogs.Show(owner, "Esportazione non riuscita", ex.Message, DialogKind.Warning);
+        }
+        finally
+        {
+            Cursor = null;
+        }
+    }
+
+    /// <summary>
+    /// Importa in una cartella nuova, con Id nuovi (niente si sovrascrive). Le password del file si cifrano di
+    /// nuovo come quelle salvate su questo PC; se non si può, si importa senza (con conferma).
+    /// </summary>
+    private async Task ImportAsync()
+    {
+        var owner = Window.GetWindow(this);
+        if (_store.ReadOnly)
+        {
+            Dialogs.Show(owner, "Connessioni in sola lettura", _store.Problem ?? "Le connessioni locali non si possono modificare.", DialogKind.Warning);
+            return;
+        }
+
+        var open = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = "Importa connessioni",
+            Filter = $"Connessioni Hudu Launcher (*{LocalConnectionExport.Extension})|*{LocalConnectionExport.Extension}|Tutti i file (*.*)|*.*",
+            InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
+        };
+        if (open.ShowDialog(owner) != true)
+        {
+            return;
+        }
+
+        var name = Path.GetFileName(open.FileName);
+        Cursor = Cursors.Wait;
+        try
+        {
+            if (new FileInfo(open.FileName).Length > LocalConnectionExport.MaxBytes)
+            {
+                throw new LocalExportException("Il file è troppo grande.");
+            }
+
+            var text = await File.ReadAllTextAsync(open.FileName);
+            var warnings = new List<string>();
+            LocalExportContent content;
+            if (LocalConnectionExport.IsEncrypted(text))
+            {
+                string? error = null;
+                while (true)
+                {
+                    Cursor = null;
+                    if (LocalExportDialogs.AskPassphrase(owner, name, error) is not { } phrase)
+                    {
+                        return;
+                    }
+
+                    Cursor = Cursors.Wait;
+                    try
+                    {
+                        warnings.Clear();
+                        content = await Task.Run(() => LocalConnectionExport.Open(text, phrase, warnings));
+                        break;
+                    }
+                    catch (LocalExportException ex) when (ex.WrongPassphrase)
+                    {
+                        error = ex.Message;
+                    }
+                }
+            }
+            else
+            {
+                content = LocalConnectionExport.Open(text, null, warnings);
+            }
+
+            foreach (var warning in warnings)
+            {
+                Log.Warn("Importazione connessioni: " + warning);
+            }
+
+            if (content.Book.Connections.Count == 0 && content.Book.Folders.Count == 0)
+            {
+                Dialogs.Show(owner, "Importazione", "Il file non contiene connessioni valide.", DialogKind.Warning);
+                return;
+            }
+
+            var result = LocalConnectionExport.Import(LocalConnectionBook.Empty, content, LocalConnectionExport.ContainerName(DateTime.Now));
+            IReadOnlyDictionary<Guid, string> protectedPasswords = new Dictionary<Guid, string>();
+            var passwordNote = "";
+            if (result.Passwords.Count > 0 && !ConnectorSettings.LocalPasswordsAllowed)
+            {
+                passwordNote = " Le password non sono state importate: su questo PC non si salvano (impostato dall'amministratore).";
+            }
+            else if (result.Passwords.Count > 0)
+            {
+                try
+                {
+                    protectedPasswords = await _store.Secrets.ProtectAsync(result.Passwords, CancellationToken.None);
+                    passwordNote = $" {protectedPasswords.Count} password salvate, cifrate " + (LocalSecrets.UsePortal ? "con la chiave del portale." : "con Windows.");
+                }
+                catch (PortalException ex)
+                {
+                    if (!Dialogs.Confirm(owner, "Importazione", $"Le password non si possono cifrare con la chiave del portale: {ex.Message}\n\nImportare le connessioni senza password?",
+                            "Importa senza password", kind: DialogKind.Warning))
+                    {
+                        return;
+                    }
+
+                    passwordNote = " Le password non sono state importate.";
+                }
+            }
+
+            var imported = result.Book with
+            {
+                Connections = [.. result.Book.Connections.Select(c => protectedPasswords.TryGetValue(c.Id, out var stored) ? c with { Password = stored } : c)],
+            };
+            if (TryUpdate(book => LocalConnectionExport.AddTo(book, imported)))
+            {
+                Log.Info($"Connessioni locali importate da {name}: {result.Connections}");
+                Select(new Node(result.ContainerId, IsFolder: true));
+                Dialogs.Show(owner, "Importazione completata",
+                    $"Importate {result.Connections} connessioni nella cartella \"{imported.Folder(result.ContainerId)?.Name}\".{passwordNote}" +
+                    (warnings.Count > 0 ? $" {warnings.Count} elementi non validi sono stati scartati (dettagli nel registro)." : ""));
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or LocalExportException)
+        {
+            Log.Warn($"Importazione da {name} non riuscita: {ex.Message}");
+            Dialogs.Show(owner, "Importazione non riuscita", ex.Message, DialogKind.Warning);
+        }
+        finally
+        {
+            Cursor = null;
         }
     }
 
@@ -586,7 +1049,14 @@ public sealed class LocalConnectionsPanel : Border
         }
 
         // Sopra una cartella: dentro; sopra una connessione: nella sua cartella; nel vuoto: nella radice.
-        Guid? target = ItemAt(e.OriginalSource)?.Tag switch
+        // Sopra il portale: niente (le connessioni locali non vanno nel portale).
+        var dropTag = ItemAt(e.OriginalSource)?.Tag;
+        if (dropTag is not (null or Node))
+        {
+            return;
+        }
+
+        Guid? target = dropTag switch
         {
             Node { IsFolder: true } folder => folder.Id,
             Node connection => _store.Book.Connection(connection.Id)?.FolderId,

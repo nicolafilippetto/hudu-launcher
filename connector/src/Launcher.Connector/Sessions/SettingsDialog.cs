@@ -5,7 +5,10 @@ using Launcher.Connector.Services;
 
 namespace Launcher.Connector.Sessions;
 
-/// <summary>Impostazioni del Launcher: indirizzo del portale, avvio all'accesso a Windows, WinBox e tnsnames.ora.</summary>
+/// <summary>
+/// Impostazioni del Launcher: indirizzo del portale, avvio all'accesso a Windows, cifratura delle password
+/// delle connessioni locali, WinBox e tnsnames.ora.
+/// </summary>
 public static class SettingsDialog
 {
     /// <summary>Mostra la finestra; restituisce true se è stato salvato qualcosa.</summary>
@@ -38,6 +41,23 @@ public static class SettingsDialog
             IsEnabled = autoStartPolicy is null,
             Margin = new Thickness(0, 6, 0, 4),
         };
+        // Password delle connessioni locali: con Windows (questo PC) o con la chiave del portale (tutti i PC).
+        var showPasswords = ConnectorSettings.QuickConnectAllowed && ConnectorSettings.LocalPasswordsAllowed;
+        var passwordsPolicy = ConnectorSettings.LocalPasswordsPortalFromPolicy;
+        var windowsKey = new RadioButton
+        {
+            Content = "Con Windows: valgono solo su questo PC",
+            IsChecked = !ConnectorSettings.LocalPasswordsPortal,
+            IsEnabled = !passwordsPolicy,
+            Margin = new Thickness(0, 6, 0, 0),
+        };
+        var portalKey = new RadioButton
+        {
+            Content = "Con la chiave del portale: valgono su tutti i tuoi PC",
+            IsChecked = ConnectorSettings.LocalPasswordsPortal,
+            IsEnabled = !passwordsPolicy,
+            Margin = new Thickness(0, 4, 0, 0),
+        };
         var save = new Button { Content = "Salva", IsDefault = true, Padding = new Thickness(16, 4, 16, 4), Margin = new Thickness(0, 0, 8, 0) };
         var cancel = new Button { Content = "Annulla", IsCancel = true, Padding = new Thickness(16, 4, 16, 4) };
 
@@ -56,6 +76,12 @@ public static class SettingsDialog
                 if (autoStartPolicy is null && autoStart.IsChecked != AutoStart.IsWanted)
                 {
                     AutoStart.Choose(autoStart.IsChecked == true);
+                }
+
+                if (showPasswords && !passwordsPolicy && (portalKey.IsChecked == true) != ConnectorSettings.LocalPasswordsPortal)
+                {
+                    ConnectorSettings.LocalPasswordsPortal = portalKey.IsChecked == true;
+                    Log.Info("Password delle connessioni locali: " + (portalKey.IsChecked == true ? "chiave del portale" : "Windows"));
                 }
 
                 window.DialogResult = true;
@@ -92,6 +118,22 @@ public static class SettingsDialog
             Opacity = 0.7,
             TextWrapping = TextWrapping.Wrap,
         });
+        if (showPasswords)
+        {
+            panel.Children.Add(new TextBlock { Text = "Password delle connessioni locali", FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 14, 0, 0) });
+            panel.Children.Add(windowsKey);
+            panel.Children.Add(portalKey);
+            panel.Children.Add(new TextBlock
+            {
+                Text = passwordsPolicy
+                    ? "Impostato dall'amministratore tramite criterio."
+                    : "Vale per le password salvate da adesso; quelle già salvate restano come sono. La chiave del portale richiede " +
+                      "il portale qui sopra, l'accesso Microsoft 365 e le credenziali personali attive nel portale.",
+                Opacity = 0.7,
+                TextWrapping = TextWrapping.Wrap,
+            });
+        }
+
         panel.Children.Add(PathRow(window, "WinBox (MikroTik)", () => ConnectorSettings.WinboxPath, ConnectorSettings.WinboxPathFromPolicy,
             Winbox.Browse, "Si chiede alla prima connessione WinBox."));
         panel.Children.Add(PathRow(window, "tnsnames.ora per le connessioni Oracle", () => ConnectorSettings.TnsNamesPath, ConnectorSettings.TnsNamesPathFromPolicy,

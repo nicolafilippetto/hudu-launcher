@@ -45,6 +45,11 @@ public sealed record RedeemPersonal(int Id, string Name);
 /// <summary>Chiave della cassaforte del Launcher (AES-256, Base64) e identificativo del file.</summary>
 public sealed record PersonalKeyResponse(string VaultId, string Key);
 
+/// <summary>Asset del portale nel pannello del Launcher: niente indirizzi né credenziali.</summary>
+public sealed record LauncherAssetItem(int AssetId, int CompanyId, string Name, string Company, string? Protocol);
+
+public sealed record LauncherConnectionsResponse(IReadOnlyList<LauncherAssetItem> Favorites, IReadOnlyList<LauncherAssetItem> Recent);
+
 public sealed record PersonalSyncRequest(IReadOnlyList<PersonalSyncItem>? Items);
 
 /// <summary>Credenziale da salvare o cambiare nel Launcher (biglietto creato dal portale).</summary>
@@ -159,6 +164,13 @@ public static class ApiEndpoints
         connector.MapPost("/web-login", WebLoginAsync)
             .AllowAnonymous()
             .RequireRateLimiting(RateLimitPolicies.WebLogin)
+            .DisableAntiforgery();
+
+        // Preferiti e recenti per il pannello del Launcher: solo nomi, niente indirizzi né credenziali. Il
+        // Launcher li apre nel portale, da dove si connette come sempre (link più token 365).
+        connector.MapPost("/connections", LauncherConnectionsAsync)
+            .RequireAuthorization(Policies.Connector)
+            .RequireRateLimiting(RateLimitPolicies.Personal)
             .DisableAntiforgery();
 
         // Credenziali personali: solo con il token 365 di un utente approvato (niente admin locali).
@@ -544,6 +556,22 @@ public static class ApiEndpoints
         }
 
         return Results.Ok(new PersonalKeyResponse(vaultId, Convert.ToBase64String(key)));
+    }
+
+    /// <summary>
+    /// Preferiti e recenti dell'utente per il pannello del Launcher, con le stesse regole di visibilità del
+    /// portale (gruppi). Solo nome, cliente e tipo di connessione: mai indirizzi o credenziali.
+    /// </summary>
+    private static async Task<IResult> LauncherConnectionsAsync(HttpContext http, InventoryService inventory, LauncherClients clients, CancellationToken ct)
+    {
+        // Stessa email del portale (quella dell'utente approvato), come per preferiti e registro.
+        var email = http.User.GetEmail()!;
+        await clients.RecordAsync(email.ToLowerInvariant(), http, ct);
+        static LauncherAssetItem Item(ResolvedAsset a) => new(a.Asset.Id, a.Asset.CompanyId, a.Asset.Name, a.CompanyName,
+            a.Primary is { } primary ? primary.Protocol.ToString() : null);
+        var favorites = await inventory.GetFavoritesAsync(email, ct);
+        var recent = await inventory.GetRecentAsync(email, 15, ct);
+        return Results.Ok(new LauncherConnectionsResponse([.. favorites.Select(Item)], [.. recent.Select(Item)]));
     }
 
     /// <summary>Il Launcher dichiara le credenziali che ha (mai le password) e riceve quelle da cancellare.</summary>
