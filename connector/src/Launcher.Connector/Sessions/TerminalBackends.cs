@@ -48,8 +48,11 @@ public sealed class SshBackend(ConnectionInfo info, SessionEndpoint endpoint, Kn
         var keyboard = new KeyboardInteractiveAuthenticationMethod(user);
         keyboard.AuthenticationPrompt += (_, e) =>
         {
+            // Avvisi del server durante l'accesso (es. password in scadenza): nelle istruzioni o prima della domanda.
+            ShowNotice(e.Instruction);
             foreach (var prompt in e.Prompts)
             {
+                ShowNotice(ServerNotice.BeforePrompt(prompt.Request));
                 if (prompt.Request.Contains("password", StringComparison.OrdinalIgnoreCase))
                 {
                     prompt.Response = password;
@@ -61,6 +64,8 @@ public sealed class SshBackend(ConnectionInfo info, SessionEndpoint endpoint, Kn
         {
             Timeout = TimeSpan.FromSeconds(20),
         };
+        // Banner del server prima dell'accesso (Banner di sshd_config).
+        connection.AuthenticationBanner += (_, e) => ShowNotice(e.BannerMessage);
 
         // Keep-alive: senza traffico, firewall e NAT chiudono le sessioni ferme.
         _client = new SshClient(connection) { KeepAliveInterval = TimeSpan.FromSeconds(30) };
@@ -99,6 +104,15 @@ public sealed class SshBackend(ConnectionInfo info, SessionEndpoint endpoint, Kn
 
         _shell.DataReceived += (_, e) => DataReceived?.Invoke(e.Data);
         _shell.Closed += (_, _) => Closed?.Invoke("Sessione SSH terminata.");
+    }
+
+    /// <summary>Messaggio del server mostrato nel terminale, colorato, prima della sessione.</summary>
+    private void ShowNotice(string? text)
+    {
+        if (ServerNotice.Format(text) is { } notice)
+        {
+            DataReceived?.Invoke(Encoding.UTF8.GetBytes(notice));
+        }
     }
 
     private bool ConfirmHostKey(string fingerprint)

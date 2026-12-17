@@ -43,8 +43,9 @@ Ogni connessione, e ogni credenziale consegnata, finisce nel registro accessi de
   digitazione del testo degli appunti, screenshot, zoom, adattamento alla finestra e sola
   visualizzazione; nel terminale copia e incolla, zoom e salvataggio dell'output.
 - **SSH e Telnet** in un terminale con evidenziazione configurabile (errori, interfacce, IP, MAC,
-  prompt degli apparati di rete) e verifica delle chiavi host. Ctrl+W arriva al server (cancella la
-  parola); la scheda del terminale si chiude con Ctrl+Maiusc+W.
+  prompt degli apparati di rete) e verifica delle chiavi host. Il banner del server e gli avvisi
+  dell'accesso (per esempio la password in scadenza) compaiono colorati all'inizio del terminale.
+  Ctrl+W arriva al server (cancella la parola); la scheda del terminale si chiude con Ctrl+Maiusc+W.
 - **WinBox (MikroTik)** aperto dal Launcher verso il dispositivo, con utente e password di Hudu.
 - **Database Oracle**: il Launcher apre il tunnel e aggiunge la voce `HUDULAUNCHER_1` (poi `_2`…) in
   fondo al `tnsnames.ora` del tecnico, da scegliere nel proprio programma; la voce sparisce alla

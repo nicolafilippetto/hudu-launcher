@@ -1000,3 +1000,33 @@ public sealed class CloseTabShortcutTests
         }
     }
 }
+
+public sealed class ServerNoticeTests
+{
+    [Fact]
+    public void Colors_the_text_with_terminal_line_breaks() =>
+        Assert.Equal("\u001b[36mAccesso riservato.\r\nSecondo rigo\u001b[0m\r\n", ServerNotice.Format("\nAccesso riservato.\nSecondo rigo  \n\n"));
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData(" \r\n \n")]
+    [InlineData("\u001b\u0007")]
+    public void Nothing_to_show(string? text) => Assert.Null(ServerNotice.Format(text));
+
+    [Fact]
+    public void Removes_control_characters()
+    {
+        var notice = ServerNotice.Format("A\u001b[2Jb\u009b1;1Hc\td\u0008")!;
+        Assert.Equal("\u001b[36mA[2Jb1;1Hc\td\u001b[0m\r\n", notice);
+    }
+
+    [Theory]
+    [InlineData("Your password will expire in 5 days.\nPassword: ", "Your password will expire in 5 days.")]
+    [InlineData("Riga 1\nRiga 2\nPassword:", "Riga 1\nRiga 2")]
+    [InlineData("Password: ", null)]
+    [InlineData("\nPassword: ", null)]
+    [InlineData(null, null)]
+    public void Finds_messages_before_the_prompt(string? request, string? expected) =>
+        Assert.Equal(expected, ServerNotice.BeforePrompt(request));
+}
