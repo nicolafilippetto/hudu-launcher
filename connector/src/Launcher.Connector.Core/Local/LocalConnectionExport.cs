@@ -208,7 +208,7 @@ public static class LocalConnectionExport
         {
             throw new LocalExportException("Frase sbagliata, oppure il file è stato modificato.", wrongPassphrase: true, inner: ex);
         }
-        catch (JsonException ex)
+        catch (Exception ex) when (ex is JsonException or NotSupportedException or ArgumentException)
         {
             throw new LocalExportException("Il contenuto del file non è valido.", inner: ex);
         }
@@ -316,7 +316,7 @@ public static class LocalConnectionExport
         {
             envelope = JsonSerializer.Deserialize<Envelope>(text, Json);
         }
-        catch (JsonException ex)
+        catch (Exception ex) when (ex is JsonException or NotSupportedException or ArgumentException)
         {
             throw new LocalExportException("Non è un file di connessioni esportate dal Launcher.", inner: ex);
         }

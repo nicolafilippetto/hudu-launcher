@@ -272,12 +272,28 @@ public sealed partial class ConnectionWorkflow
     {
         var url = ConfiguredPortal ?? throw new PortalException("Indica il portale (https) nelle Impostazioni per usare la sua chiave.");
         var portal = new PortalClient(Http, url);
-        var token = await PersonalTokenAsync(portal, window, interactive: true, ct)
-            ?? throw new PortalException("Accesso a Microsoft 365 non riuscito.");
-        var vault = await portal.GetPersonalKeyAsync(token, ct);
-        var key = Convert.FromBase64String(vault.Key);
+        PersonalKey vault;
+        byte[] key;
         try
         {
+            var token = await PersonalTokenAsync(portal, window, interactive: true, ct)
+                ?? throw new PortalException("Accesso a Microsoft 365 non riuscito.");
+            vault = await portal.GetPersonalKeyAsync(token, ct);
+            key = Convert.FromBase64String(vault.Key);
+        }
+        catch (Exception ex) when (ex is not (PortalException or OperationCanceledException or OutOfMemoryException))
+        {
+            // Risposta inattesa (JSON, chiave non in Base64…): per chi chiama è sempre "chiave non disponibile".
+            throw new PortalException("Risposta del portale non valida: " + ex.Message, ex);
+        }
+
+        try
+        {
+            if (key.Length != 32 || string.IsNullOrEmpty(vault.VaultId))
+            {
+                throw new PortalException("Il portale ha dato una chiave non valida.");
+            }
+
             return work(vault.VaultId, key);
         }
         finally

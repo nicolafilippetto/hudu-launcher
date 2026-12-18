@@ -249,4 +249,64 @@ public sealed class LocalConnectionsTests : IDisposable
         Assert.Equal("192.0.2.10", (Ssh("a") with { Port = 22 }).Display);
         Assert.Equal("COM5 9600 8N1", new LocalConnection(Guid.NewGuid(), "c", ConnectionProtocol.Serial, "COM5", Serial: new SerialOptions("COM5")).Display);
     }
+
+    [Fact]
+    public void A_password_can_hold_one_copy_per_pc()
+    {
+        var first = LocalPasswordCopies.Add(null, "test1:PC-A");
+        var both = LocalPasswordCopies.Add(first, "test1:PC-B");
+
+        Assert.Equal("test1:PC-A test1:PC-B", both);
+        Assert.Equal(both, LocalPasswordCopies.Add(both, "test1:PC-B"));
+        Assert.True(LocalPasswordCopies.IsValid(both, [Prefix]));
+        Assert.False(LocalPasswordCopies.IsValid("test1:PC-A in-chiaro", [Prefix]));
+        Assert.False(LocalPasswordCopies.IsValid("test1:", [Prefix]));
+        Assert.Throws<ArgumentException>(() => LocalPasswordCopies.Add(both, "test1:con spazio"));
+
+        var many = Enumerable.Range(0, 12).Aggregate((string?)null, (s, i) => LocalPasswordCopies.Add(s, "test1:PC-" + i));
+        var copies = LocalPasswordCopies.Split(many);
+        Assert.Equal(LocalPasswordCopies.MaxCopies, copies.Count);
+        Assert.Equal("test1:PC-11", copies[^1]);
+        Assert.DoesNotContain("test1:PC-0", copies);
+    }
+
+    [Fact]
+    public void Copies_survive_the_file_and_a_plain_copy_drops_the_password()
+    {
+        var good = Ssh("uno") with { Password = "test1:PC-A test1:PC-B" };
+        var bad = Ssh("due") with { Password = "test1:PC-A segreta" };
+        LocalConnectionFile.Save(FilePath, LocalConnectionBook.Empty.Save(good).Save(bad));
+
+        var loaded = LocalConnectionFile.Load(FilePath, Prefix);
+
+        Assert.Equal(good.Password, loaded.Book.Connection(good.Id)!.Password);
+        Assert.Null(loaded.Book.Connection(bad.Id)!.Password);
+        Assert.DoesNotContain("segreta", LocalConnectionFile.Serialize(loaded.Book), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Rereading_a_changed_file_has_no_side_effects()
+    {
+        var book = LocalConnectionBook.Empty.Save(Ssh("uno"));
+        var written = LocalConnectionFile.Save(FilePath, book);
+        Assert.Equal(written, LocalConnectionFile.Fingerprint(FilePath));
+
+        // Un altro PC aggiunge una connessione (OneDrive): si rilegge con un'impronta nuova.
+        LocalConnectionFile.Save(FilePath, book.Save(Ssh("due")));
+        var reread = LocalConnectionFile.TryRead(FilePath, [Prefix], out var fingerprint);
+        Assert.NotNull(reread);
+        Assert.Equal(2, reread.Book.Connections.Count);
+        Assert.NotEqual(written, fingerprint);
+        Assert.Equal(LocalConnectionFile.Fingerprint(FilePath), fingerprint);
+
+        // A metà della sincronizzazione: niente rilettura e il file resta dov'è.
+        File.WriteAllText(FilePath, "{\"format\":\"hudu-launcher-conn");
+        Assert.Null(LocalConnectionFile.TryRead(FilePath, [Prefix], out _));
+        Assert.True(File.Exists(FilePath));
+        Assert.Empty(Directory.GetFiles(_dir, "*.illeggibile-*"));
+
+        File.Delete(FilePath);
+        Assert.Null(LocalConnectionFile.TryRead(FilePath, [Prefix], out _));
+        Assert.Null(LocalConnectionFile.Fingerprint(FilePath));
+    }
 }

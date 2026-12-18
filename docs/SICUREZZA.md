@@ -127,14 +127,24 @@ server (se la licenza lo consente), rotazione periodica, alert sugli accessi API
   memoria solo il tempo di cifrare o decifrare, e se non arriva la password non si salva (nessun
   ripiego silenzioso su DPAPI). Le password già salvate restano nel modo in cui sono state salvate. Una
   password in chiaro trovata nel file viene scartata. Si decifra solo al momento di connettersi e resta
-  in memoria per la scheda; i duplicati non copiano la password. Il file si scrive su un temporaneo e
+  in memoria per la scheda; i duplicati non copiano la password. Con Windows ogni PC ha la sua copia
+  cifrata: se il file è sincronizzato (OneDrive) e la password non si legge su un altro PC, scriverla lì
+  aggiunge la copia di quel PC (fino a 8) senza togliere le altre, così vale su tutti; se si legge ed è
+  diversa (password cambiata) restano solo la nuova copia, perché le altre contengono quella vecchia.
+  Nessuna copia rende le altre più deboli: ognuna si apre solo con il suo PC e il suo utente. Il file
+  cambiato da fuori (un altro PC) si rilegge da solo, con il pulsante Aggiorna o prima di ogni
+  salvataggio (si confronta l'impronta SHA-256): una modifica non cancella mai quelle fatte altrove, e un
+  file che si sta ancora sincronizzando non si sovrascrive né si mette da parte. Il file si scrive su un temporaneo e
   si sostituisce tenendo la copia precedente (`.bak`); un file illeggibile non si sovrascrive, si mette
   da parte e si riparte dalla copia; un file di un Launcher più recente si usa in sola lettura. Le
   connessioni del portale non finiscono mai in questo file. Con `QuickConnect = 0` il file non si legge
   nemmeno; con `LocalPasswords = 0` le password non si salvano.
 - **Preferiti e recenti del portale nel pannello**: il Launcher chiede `POST /api/connector/connections`
   con il token Microsoft 365 dell'utente (stessa autorizzazione delle altre chiamate del Launcher,
-  limite di richieste personale). Il portale risponde solo con nomi (asset, cliente, protocollo) degli
+  limite di richieste personale): firmato da Entra, del tenant del portale, con lo scope del Launcher e
+  di un utente approvato, controllato a ogni richiesta (un utente bloccato o tornato in attesa è fuori
+  subito). Non accetta la sessione del browser né l'accesso di emergenza locale, e la risposta non si
+  conserva in cache (`no-store`). Il portale risponde solo con nomi (asset, cliente, protocollo) degli
   asset che l'utente vede, già filtrati dai suoi gruppi: nessun indirizzo, gateway o credenziale.
   L'elenco resta in memoria, mai nel file delle connessioni. Il doppio clic apre il portale nel browser
   sull'asset e il tecnico si collega da lì come sempre: nessuna nuova strada per ottenere credenziali.

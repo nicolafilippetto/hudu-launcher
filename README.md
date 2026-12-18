@@ -66,7 +66,10 @@ Ogni connessione, e ogni credenziale consegnata, finisce nel registro accessi de
   trascinamento per spostare. Si creano dal pannello o spuntando "Salva anche tra le connessioni"
   nella connessione rapida. La password si salva solo se lo chiedi, cifrata con Windows (DPAPI) per il
   tuo utente oppure, a scelta nelle Impostazioni, con la chiave del portale (vale su tutti i tuoi PC,
-  con il tuo accesso Microsoft 365). Sotto le connessioni locali ci sono **Preferiti** e **Recenti** del
+  con il tuo accesso Microsoft 365). Con i Documenti sincronizzati (OneDrive) le connessioni seguono il
+  tecnico; una password salvata con Windows su un PC si scrive una volta anche sull'altro e poi vale su
+  entrambi. Il pulsante **Aggiorna** (F5) rilegge il file e il portale; i cambiamenti fatti su un altro PC
+  si vedono anche da soli. Sotto le connessioni locali ci sono **Preferiti** e **Recenti** del
   portale, solo con i nomi: il doppio clic apre l'asset nel portale e ti colleghi da lì, come sempre.
   Dal menu **⋯** del pannello si esportano tutte le connessioni (o una cartella dal tasto destro) e si
   importano: senza password il file è leggibile; con le password è cifrato per intero con una frase

@@ -51,11 +51,13 @@ public static class SettingsDialog
             IsEnabled = !passwordsPolicy,
             Margin = new Thickness(0, 6, 0, 0),
         };
+        // Senza portale in https la chiave non c'è: la scelta resterebbe solo sulla carta.
+        var portalReady = ConnectionWorkflow.ConfiguredPortal is not null;
         var portalKey = new RadioButton
         {
             Content = "Con la chiave del portale: valgono su tutti i tuoi PC",
             IsChecked = ConnectorSettings.LocalPasswordsPortal,
-            IsEnabled = !passwordsPolicy,
+            IsEnabled = !passwordsPolicy && (portalReady || ConnectorSettings.LocalPasswordsPortal),
             Margin = new Thickness(0, 4, 0, 0),
         };
         var save = new Button { Content = "Salva", IsDefault = true, Padding = new Thickness(16, 4, 16, 4), Margin = new Thickness(0, 0, 8, 0) };
@@ -127,8 +129,10 @@ public static class SettingsDialog
             {
                 Text = passwordsPolicy
                     ? "Impostato dall'amministratore tramite criterio."
-                    : "Vale per le password salvate da adesso; quelle già salvate restano come sono. La chiave del portale richiede " +
-                      "il portale qui sopra, l'accesso Microsoft 365 e le credenziali personali attive nel portale.",
+                    : "Vale per le password salvate da adesso; quelle già salvate restano come sono. Con Windows, se le connessioni " +
+                      "sono nei Documenti sincronizzati (OneDrive), una password scritta su un altro PC si aggiunge per quel PC e " +
+                      "vale su entrambi. La chiave del portale richiede il portale qui sopra (https), l'accesso Microsoft 365 e " +
+                      "le credenziali personali attive nel portale" + (portalReady ? "." : ": ora il portale non è indicato, quindi si usa Windows."),
                 Opacity = 0.7,
                 TextWrapping = TextWrapping.Wrap,
             });

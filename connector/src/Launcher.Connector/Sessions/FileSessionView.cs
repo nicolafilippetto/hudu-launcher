@@ -146,7 +146,7 @@ public sealed class FileSessionView : ISessionView
         panes.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         panes.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         panes.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        var splitter = new GridSplitter { Width = 5, HorizontalAlignment = HorizontalAlignment.Stretch, Background = System.Windows.Media.Brushes.Transparent };
+        var splitter = PaneSplitter.Create();
         Grid.SetColumn(splitter, 1);
         Grid.SetColumn(_remote, 2);
         panes.Children.Add(_local);
@@ -765,5 +765,37 @@ public static class OverwritePrompt
         window.Content = panel;
         window.ShowDialog();
         return choice;
+    }
+}
+
+/// <summary>Divisore verticale visibile tra due pannelli affiancati.</summary>
+internal static class PaneSplitter
+{
+    /// <summary>
+    /// Divisore tra i due pannelli: una linea scura sempre visibile (prima si vedeva solo il cursore passandoci
+    /// sopra), che sotto il mouse diventa del colore del Launcher. La zona da afferrare è più larga della linea.
+    /// </summary>
+    public static GridSplitter Create()
+    {
+        var line = new FrameworkElementFactory(typeof(Border)) { Name = "Line" };
+        line.SetValue(FrameworkElement.WidthProperty, 2.0);
+        line.SetValue(FrameworkElement.HorizontalAlignmentProperty, HorizontalAlignment.Center);
+        line.SetValue(Border.BackgroundProperty, new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0x55, 0x55, 0x55)));
+        var area = new FrameworkElementFactory(typeof(Border));
+        area.SetValue(Border.BackgroundProperty, System.Windows.Media.Brushes.Transparent);
+        area.AppendChild(line);
+        var template = new ControlTemplate(typeof(GridSplitter)) { VisualTree = area };
+        var hover = new Trigger { Property = UIElement.IsMouseOverProperty, Value = true };
+        hover.Setters.Add(new Setter(Border.BackgroundProperty, Application.Current.FindResource("AccentBrush"), "Line"));
+        hover.Setters.Add(new Setter(FrameworkElement.WidthProperty, 3.0, "Line"));
+        template.Triggers.Add(hover);
+        return new GridSplitter
+        {
+            Width = 9,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            Template = template,
+            Focusable = false,
+            ToolTip = "Trascina per allargare un pannello",
+        };
     }
 }

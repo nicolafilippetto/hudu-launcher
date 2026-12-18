@@ -44,31 +44,78 @@ public sealed class LocalSecrets(ISecretProtector windows, ConnectionWorkflow wo
             secrets.ToDictionary(p => p.Key, p => PortalSecretCipher.Protect(key, vaultId, p.Value, p.Key.ToString())), ct);
     }
 
-    public async Task<string> ProtectAsync(Guid connection, string secret, CancellationToken ct) =>
-        (await ProtectAsync(new Dictionary<Guid, string> { [connection] = secret }, ct))[connection];
+    /// <summary>
+    /// Testo da salvare per la password scritta dal tecnico, partendo da quello che c'è (<paramref name="existing"/>).
+    /// Con Windows: se la password salvata non si legge su questo PC (viene da un altro PC, con OneDrive) la
+    /// copia di questo PC si aggiunge alle altre, così vale su tutti; se si legge ed è la stessa non cambia
+    /// niente; se è diversa (password cambiata) restano solo la nuova copia, perché le altre sono vecchie.
+    /// Con la chiave del portale una sola copia vale già su tutti i PC.
+    /// </summary>
+    public async Task<string> SaveAsync(Guid connection, string password, string? existing, CancellationToken ct)
+    {
+        if (UsePortal)
+        {
+            return (await ProtectAsync(new Dictionary<Guid, string> { [connection] = password }, ct))[connection];
+        }
+
+        var context = connection.ToString();
+        string? here = null;
+        foreach (var copy in LocalPasswordCopies.Split(existing).Where(c => !IsPortal(c)))
+        {
+            if (windows.Unprotect(copy, context) is { } readable)
+            {
+                here = readable;
+                break;
+            }
+        }
+
+        if (here is not null)
+        {
+            return here == password ? existing! : windows.Protect(password, context);
+        }
+
+        var mine = windows.Protect(password, context);
+        return existing is { Length: > 0 } && LocalPasswordCopies.IsValid(existing, Prefixes) ? LocalPasswordCopies.Add(existing, mine) : mine;
+    }
+
+    /// <summary>
+    /// La password salvata si apre su questo PC con Windows? null se è salvata solo con la chiave del portale
+    /// (per saperlo servirebbe il portale) o se non c'è.
+    /// </summary>
+    public bool? ReadableHere(LocalConnection connection)
+    {
+        var copies = LocalPasswordCopies.Split(connection.Password);
+        if (copies.Count == 0 || copies.All(IsPortal))
+        {
+            return null;
+        }
+
+        return copies.Where(c => !IsPortal(c)).Any(c => windows.Unprotect(c, connection.Id.ToString()) is not null);
+    }
 
     /// <summary>Decifra le password salvate; quelle che non si leggono finiscono in <see cref="LocalPasswords.Unreadable"/>.</summary>
     public async Task<LocalPasswords> UnprotectAsync(IEnumerable<LocalConnection> connections, CancellationToken ct)
     {
         var passwords = new Dictionary<Guid, string>();
         var unreadable = new List<Guid>();
-        var portal = new List<LocalConnection>();
+        var portal = new List<(Guid Id, IReadOnlyList<string> Copies)>();
         foreach (var connection in connections)
         {
-            if (connection.Password is not { Length: > 0 } stored)
+            var copies = LocalPasswordCopies.Split(connection.Password);
+            if (copies.Count == 0)
             {
                 continue;
             }
 
-            if (IsPortal(stored))
-            {
-                portal.Add(connection);
-                continue;
-            }
-
-            if (windows.Unprotect(stored, connection.Id.ToString()) is { } password)
+            // Prima le copie di Windows (senza rete); il portale solo se nessuna si apre qui.
+            var context = connection.Id.ToString();
+            if (copies.Where(c => !IsPortal(c)).Select(c => windows.Unprotect(c, context)).FirstOrDefault(p => p is not null) is { } password)
             {
                 passwords[connection.Id] = password;
+            }
+            else if (copies.Any(IsPortal))
+            {
+                portal.Add((connection.Id, [.. copies.Where(IsPortal)]));
             }
             else
             {
@@ -77,14 +124,15 @@ public sealed class LocalSecrets(ISecretProtector windows, ConnectionWorkflow wo
         }
 
         string? problem = unreadable.Count > 0
-            ? "Una password salvata non si può leggere con questo utente di Windows (per esempio il file viene da un altro PC)."
+            ? "La password salvata viene da un altro PC (o da un altro utente di Windows) e qui non si legge. Scrivila in Modifica: " +
+              "si aggiunge per questo PC e resta valida anche sull'altro."
             : null;
         if (portal.Count > 0)
         {
             try
             {
                 var opened = await workflow.WithLocalKeyAsync(window(), (vaultId, key) =>
-                    portal.Select(c => (c.Id, Password: PortalSecretCipher.Unprotect(key, vaultId, c.Password!, c.Id.ToString()))).ToList(), ct);
+                    portal.Select(c => (c.Id, Password: c.Copies.Select(copy => PortalSecretCipher.Unprotect(key, vaultId, copy, c.Id.ToString())).FirstOrDefault(p => p is not null))).ToList(), ct);
                 foreach (var (id, password) in opened)
                 {
                     if (password is not null)
@@ -98,7 +146,7 @@ public sealed class LocalSecrets(ISecretProtector windows, ConnectionWorkflow wo
                     }
                 }
             }
-            catch (Exception ex) when (ex is PortalException or FormatException)
+            catch (PortalException ex)
             {
                 Log.Warn("Chiave del portale per le connessioni locali non disponibile: " + ex.Message);
                 unreadable.AddRange(portal.Select(c => c.Id));

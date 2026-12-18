@@ -89,7 +89,18 @@ public static class LocalExportDialogs
         }
 
         var ok = new Button { Content = "Apri", IsDefault = true, Padding = new Thickness(16, 4, 16, 4), Margin = new Thickness(0, 0, 8, 0) };
-        ok.Click += (_, _) => window.DialogResult = phrase.Password.Length > 0;
+        ok.Click += (_, _) =>
+        {
+            // Frase vuota: la finestra resta aperta (DialogResult = false la chiuderebbe come Annulla).
+            if (phrase.Password.Length > 0)
+            {
+                window.DialogResult = true;
+            }
+            else
+            {
+                phrase.Focus();
+            }
+        };
         var panel = new StackPanel { Margin = new Thickness(18) };
         panel.Children.Add(new TextBlock { Text = $"\"{file}\" contiene password ed è cifrato: scrivi la frase scelta all'esportazione.", TextWrapping = TextWrapping.Wrap });
         panel.Children.Add(phrase);

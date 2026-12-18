@@ -268,7 +268,9 @@ public sealed class QuickConnectDialog
         _remember.IsChecked = editing.HasPassword;
         if (editing.HasPassword)
         {
-            _credentialHintSuffix = " Password salvata: lascia vuoto per tenerla.";
+            _credentialHintSuffix = _store?.Secrets.ReadableHere(editing) == false
+                ? " La password salvata viene da un altro PC e qui non si legge: scrivila per usarla anche su questo PC (resta valida anche sull'altro)."
+                : " Password salvata: lascia vuoto per tenerla.";
         }
 
         if (editing.Serial is { } serial)
@@ -595,7 +597,7 @@ public sealed class QuickConnectDialog
         {
             try
             {
-                stored = password.Length > 0 ? await store.Secrets.ProtectAsync(id, password, CancellationToken.None) : _editing?.Password;
+                stored = password.Length > 0 ? await store.Secrets.SaveAsync(id, password, _editing?.Password, CancellationToken.None) : _editing?.Password;
             }
             catch (PortalException ex)
             {

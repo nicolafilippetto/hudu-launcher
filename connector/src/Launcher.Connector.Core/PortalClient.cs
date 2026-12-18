@@ -356,7 +356,11 @@ public sealed class PortalClient(HttpClient http, Uri portal)
     {
         var result = await PostAsync<PortalConnections>("api/connector/connections", new { }, accessToken, ct);
         static IReadOnlyList<PortalAssetItem> Clean(IReadOnlyList<PortalAssetItem>? items) =>
-            [.. (items ?? []).Where(i => i is not null && i.AssetId > 0 && i.CompanyId > 0 && !string.IsNullOrWhiteSpace(i.Name)).Take(200)];
+            [.. (items ?? [])
+                .Where(i => i is not null && i.AssetId > 0 && i.CompanyId > 0 && !string.IsNullOrWhiteSpace(i.Name))
+                .Take(200)
+                .Select(i => i with { Name = Short(i.Name), Company = Short(i.Company ?? "") })];
+        static string Short(string text) => text.Length > 200 ? text[..200] : text;
         return new PortalConnections(Clean(result.Favorites), Clean(result.Recent));
     }
 

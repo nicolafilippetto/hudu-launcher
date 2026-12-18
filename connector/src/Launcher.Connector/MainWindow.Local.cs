@@ -30,6 +30,7 @@ public partial class MainWindow
 
         _local = new LocalConnectionStore(ConnectorSettings.LocalConnectionsFile, new LocalSecrets(new DpapiProtector(), _workflow, () => Handle));
         _local.Load();
+        _local.Watch(Dispatcher);
         _localPanel = new LocalConnectionsPanel(_local, connection => _ = OpenLocalAsync(connection), new PortalSource(_workflow, () => Handle));
         LocalPanelHost.Content = _localPanel;
 
@@ -101,11 +102,18 @@ public partial class MainWindow
             Dialogs.Show(this, "Connessione non valida", ex.Message, DialogKind.Warning);
             return;
         }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            // Mai un'apertura che fallisce in silenzio.
+            Log.Error($"Connessione locale {connection.Name} non aperta", ex);
+            Dialogs.Show(this, "Connessione non aperta", ex.Message, DialogKind.Warning);
+            return;
+        }
 
         if (problem is not null)
         {
             Log.Warn($"Connessione locale {connection.Name}: password salvata non decifrabile");
-            Dialogs.Show(this, "Password non leggibile", problem + " Verrà chiesta al collegamento; per salvarla di nuovo usa Modifica.", DialogKind.Warning);
+            Dialogs.Show(this, "Password non leggibile", problem + " Per adesso verrà chiesta al collegamento.", DialogKind.Warning);
         }
 
         if (!_local.ReadOnly)
