@@ -141,7 +141,10 @@ server (se la licenza lo consente), rotazione periodica, alert sugli accessi API
   nemmeno; con `LocalPasswords = 0` le password non si salvano.
 - **Preferiti e recenti del portale nel pannello**: il Launcher chiede `POST /api/connector/connections`
   con il token Microsoft 365 dell'utente (stessa autorizzazione delle altre chiamate del Launcher,
-  limite di richieste personale). Il portale risponde solo con nomi (asset, cliente, protocollo) degli
+  limite di richieste personale): firmato da Entra, del tenant del portale, con lo scope del Launcher e
+  di un utente approvato, controllato a ogni richiesta (un utente bloccato o tornato in attesa è fuori
+  subito). Non accetta la sessione del browser né l'accesso di emergenza locale, e la risposta non si
+  conserva in cache (`no-store`). Il portale risponde solo con nomi (asset, cliente, protocollo) degli
   asset che l'utente vede, già filtrati dai suoi gruppi: nessun indirizzo, gateway o credenziale.
   L'elenco resta in memoria, mai nel file delle connessioni. Il doppio clic apre il portale nel browser
   sull'asset e il tecnico si collega da lì come sempre: nessuna nuova strada per ottenere credenziali.

@@ -172,6 +172,9 @@ public sealed class LocalConnectionsPanel : Border
 
     private sealed record PortalGroup(string Kind);
 
+    /// <summary>Elemento finto "Vuota" dentro una cartella senza contenuto.</summary>
+    private sealed record EmptyFolder(Guid FolderId);
+
     private sealed record PortalEntry(PortalAssetItem Item);
 
     // ------------------------------------------------------------------ albero
@@ -231,6 +234,15 @@ public sealed class LocalConnectionsPanel : Border
             if (depth < LocalConnectionBook.MaxDepth)
             {
                 AddChildren(item.Items, book, folder.Id, depth + 1);
+            }
+
+            // Cartella vuota: si apre e si chiude come le altre, con un elemento finto "Vuota" (ci si può
+            // trascinare sopra una connessione per metterla dentro).
+            if (item.Items.Count == 0)
+            {
+                var empty = Message("Vuota", depth + 1);
+                empty.FontStyle = FontStyles.Italic;
+                item.Items.Add(new TreeViewItem { Header = empty, Tag = new EmptyFolder(folder.Id), Focusable = false });
             }
 
             item.Expanded += (_, e) => RememberExpanded(e, folder.Id, expanded: true);
@@ -613,7 +625,7 @@ public sealed class LocalConnectionsPanel : Border
     {
         var canEdit = !_store.ReadOnly;
         var menu = new ContextMenu { PlacementTarget = _tree };
-        var node = tag as Node;
+        var node = tag is EmptyFolder empty ? new Node(empty.FolderId, IsFolder: true) : tag as Node;
         if (tag is PortalEntry entry)
         {
             menu.Items.Add(MenuItem("\uE8A7", "Apri nel portale", () => OpenPortal(entry), bold: true));
@@ -1106,13 +1118,14 @@ public sealed class LocalConnectionsPanel : Border
         // Sopra una cartella: dentro; sopra una connessione: nella sua cartella; nel vuoto: nella radice.
         // Sopra il portale: niente (le connessioni locali non vanno nel portale).
         var dropTag = ItemAt(e.OriginalSource)?.Tag;
-        if (dropTag is not (null or Node))
+        if (dropTag is not (null or Node or EmptyFolder))
         {
             return;
         }
 
         Guid? target = dropTag switch
         {
+            EmptyFolder empty => empty.FolderId,
             Node { IsFolder: true } folder => folder.Id,
             Node connection => _store.Book.Connection(connection.Id)?.FolderId,
             _ => null,
