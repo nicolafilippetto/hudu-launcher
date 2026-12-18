@@ -127,7 +127,14 @@ server (se la licenza lo consente), rotazione periodica, alert sugli accessi API
   memoria solo il tempo di cifrare o decifrare, e se non arriva la password non si salva (nessun
   ripiego silenzioso su DPAPI). Le password già salvate restano nel modo in cui sono state salvate. Una
   password in chiaro trovata nel file viene scartata. Si decifra solo al momento di connettersi e resta
-  in memoria per la scheda; i duplicati non copiano la password. Il file si scrive su un temporaneo e
+  in memoria per la scheda; i duplicati non copiano la password. Con Windows ogni PC ha la sua copia
+  cifrata: se il file è sincronizzato (OneDrive) e la password non si legge su un altro PC, scriverla lì
+  aggiunge la copia di quel PC (fino a 8) senza togliere le altre, così vale su tutti; se si legge ed è
+  diversa (password cambiata) restano solo la nuova copia, perché le altre contengono quella vecchia.
+  Nessuna copia rende le altre più deboli: ognuna si apre solo con il suo PC e il suo utente. Il file
+  cambiato da fuori (un altro PC) si rilegge da solo, con il pulsante Aggiorna o prima di ogni
+  salvataggio (si confronta l'impronta SHA-256): una modifica non cancella mai quelle fatte altrove, e un
+  file che si sta ancora sincronizzando non si sovrascrive né si mette da parte. Il file si scrive su un temporaneo e
   si sostituisce tenendo la copia precedente (`.bak`); un file illeggibile non si sovrascrive, si mette
   da parte e si riparte dalla copia; un file di un Launcher più recente si usa in sola lettura. Le
   connessioni del portale non finiscono mai in questo file. Con `QuickConnect = 0` il file non si legge

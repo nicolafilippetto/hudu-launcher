@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Launcher.Connector.Core.Serial;
@@ -19,6 +21,46 @@ public interface ISecretProtector
 
     /// <summary>La password, o null se non si può decifrare (altro utente, altro PC, testo alterato).</summary>
     string? Unprotect(string protectedText, string context);
+}
+
+/// <summary>
+/// Password salvata di una connessione locale: una o più copie cifrate della stessa password, separate da
+/// uno spazio. Con Windows (DPAPI) ogni copia si apre solo sul PC e con l'utente che l'ha scritta: se il file
+/// è sincronizzato (OneDrive) e la password si scrive anche su un altro PC, si aggiunge la copia di quel PC,
+/// così la connessione funziona su entrambi. Cambiare la password su un PC dove si legge toglie le copie
+/// degli altri (contengono quella vecchia).
+/// </summary>
+public static class LocalPasswordCopies
+{
+    public const int MaxCopies = 8;
+    public const int MaxLength = 64 * 1024;
+
+    public static IReadOnlyList<string> Split(string? stored) =>
+        string.IsNullOrEmpty(stored) ? [] : stored.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+
+    /// <summary>Ogni copia ha un prefisso accettato, non troppe e non troppo lunghe: altrimenti la password si scarta.</summary>
+    public static bool IsValid(string stored, IReadOnlyCollection<string> prefixes)
+    {
+        var copies = Split(stored);
+        return copies.Count is > 0 and <= MaxCopies
+            && stored.Length <= MaxLength
+            && copies.All(c => prefixes.Any(p => p.Length > 0 && c.StartsWith(p, StringComparison.Ordinal) && c.Length > p.Length));
+    }
+
+    /// <summary>
+    /// Aggiunge <paramref name="copy"/> alle copie che ci sono (senza doppioni); oltre il massimo si tolgono le
+    /// più vecchie (le prime).
+    /// </summary>
+    public static string Add(string? stored, string copy)
+    {
+        if (copy.Length == 0 || copy.Contains(' ', StringComparison.Ordinal))
+        {
+            throw new ArgumentException("Copia cifrata non valida.", nameof(copy));
+        }
+
+        var copies = Split(stored).Where(c => c != copy).Append(copy).ToList();
+        return string.Join(' ', copies.Skip(Math.Max(0, copies.Count - MaxCopies)));
+    }
 }
 
 /// <summary>Cartella dell'albero delle connessioni locali.</summary>
@@ -361,7 +403,7 @@ public sealed record LocalConnectionBook(IReadOnlyList<LocalFolder> Folders, IRe
                 fixedUp = fixedUp with { FolderId = null };
             }
 
-            if (fixedUp.Password is { Length: > 0 } password && !protectedPrefixes.Any(p => p.Length > 0 && password.StartsWith(p, StringComparison.Ordinal)))
+            if (fixedUp.Password is { Length: > 0 } password && !LocalPasswordCopies.IsValid(password, protectedPrefixes))
             {
                 warnings.Add($"\"{fixedUp.Name}\": password non cifrata scartata.");
                 fixedUp = fixedUp with { Password = null };
@@ -499,11 +541,13 @@ public static class LocalConnectionFile
         }
     }
 
-    public static void Save(string path, LocalConnectionBook book)
+    /// <summary>Salva e restituisce l'impronta di ciò che ha scritto (vedi <see cref="Fingerprint"/>).</summary>
+    public static string Save(string path, LocalConnectionBook book)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
         var temp = path + ".tmp";
-        File.WriteAllText(temp, Serialize(book));
+        var bytes = Encoding.UTF8.GetBytes(Serialize(book));
+        File.WriteAllBytes(temp, bytes);
         if (File.Exists(path))
         {
             File.Replace(temp, path, path + ".bak", ignoreMetadataErrors: true);
@@ -512,7 +556,52 @@ public static class LocalConnectionFile
         {
             File.Move(temp, path);
         }
+
+        return Hash(bytes);
     }
+
+    /// <summary>
+    /// Impronta (SHA-256) del file com'è adesso, o null se non c'è: se non è quella dell'ultima lettura o
+    /// dell'ultimo salvataggio, il file l'ha cambiato qualcun altro (un altro PC con OneDrive).
+    /// </summary>
+    public static string? Fingerprint(string path)
+    {
+        try
+        {
+            return File.Exists(path) ? Hash(File.ReadAllBytes(path)) : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Rilettura del file cambiato da fuori, senza effetti: null (e nessun file spostato) se adesso non si
+    /// legge o manca, per esempio mentre la sincronizzazione lo sta scrivendo. Si riprova più tardi.
+    /// </summary>
+    public static LocalLoadResult? TryRead(string path, IReadOnlyCollection<string> protectedPrefix, out string? fingerprint)
+    {
+        fingerprint = null;
+        try
+        {
+            if (!File.Exists(path) || new FileInfo(path).Length > MaxBytes)
+            {
+                return null;
+            }
+
+            var bytes = File.ReadAllBytes(path);
+            var result = Parse(Encoding.UTF8.GetString(bytes), protectedPrefix);
+            fingerprint = Hash(bytes);
+            return result;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or NotSupportedException or InvalidDataException or ArgumentException)
+        {
+            return null;
+        }
+    }
+
+    private static string Hash(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes));
 
     private static LocalLoadResult LoadBackup(string path, IReadOnlyCollection<string> protectedPrefix, string? problem)
     {

@@ -63,6 +63,7 @@ public sealed class LocalConnectionsPanel : Border
         var buttons = new StackPanel { Orientation = Orientation.Horizontal };
         buttons.Children.Add(HeaderButton("\uE710", "Nuova connessione", () => NewConnection(SelectedFolder())));
         buttons.Children.Add(HeaderButton("\uE8F4", "Nuova cartella", () => NewFolder(SelectedFolder())));
+        buttons.Children.Add(HeaderButton("\uE72C", "Aggiorna (F5): rilegge il file delle connessioni e il portale", Refresh, allowReadOnly: true));
         buttons.Children.Add(MoreButton());
         DockPanel.SetDock(buttons, Dock.Right);
         header.Children.Add(buttons);
@@ -189,12 +190,12 @@ public sealed class LocalConnectionsPanel : Border
                 // Ricerca: elenco piatto, con la cartella sotto il nome.
                 foreach (var connection in book.Search(query))
                 {
-                    _tree.Items.Add(ConnectionItem(connection, book.PathOf(connection.FolderId)));
+                    _tree.Items.Add(ConnectionItem(connection, book.PathOf(connection.FolderId), 0));
                 }
 
                 foreach (var item in SearchPortal(query))
                 {
-                    _tree.Items.Add(PortalItem(item, "Portale · " + item.Company));
+                    _tree.Items.Add(PortalItem(item, "Portale · " + item.Company, 0));
                 }
             }
             else
@@ -223,7 +224,7 @@ public sealed class LocalConnectionsPanel : Border
         {
             var item = new TreeViewItem
             {
-                Header = Row("\uE8B7", folder.Name, null),
+                Header = Row("\uE8B7", folder.Name, null, depth),
                 Tag = new Node(folder.Id, IsFolder: true),
                 IsExpanded = folder.Expanded,
             };
@@ -239,16 +240,16 @@ public sealed class LocalConnectionsPanel : Border
 
         foreach (var connection in book.ConnectionsIn(parent))
         {
-            items.Add(ConnectionItem(connection, null));
+            items.Add(ConnectionItem(connection, null, depth));
         }
     }
 
-    private TreeViewItem ConnectionItem(LocalConnection connection, string? path)
+    private TreeViewItem ConnectionItem(LocalConnection connection, string? path, int depth)
     {
         var detail = $"{QuickConnect.Label(connection.Protocol)} · {connection.Display}";
         var item = new TreeViewItem
         {
-            Header = Row(QuickConnectDialog.Glyph(connection.Protocol), connection.Name, path is null ? detail : $"{path} · {detail}"),
+            Header = Row(QuickConnectDialog.Glyph(connection.Protocol), connection.Name, path is null ? detail : $"{path} · {detail}", depth),
             Tag = new Node(connection.Id, IsFolder: false),
             ToolTip = $"{connection.Name}\n{detail}" + (connection.Username is { } user ? $"\nUtente: {user}" : "")
                       + (connection.HasPassword ? " (password salvata)" : "") + (connection.Notes is { } notes ? "\n\n" + notes : ""),
@@ -256,7 +257,7 @@ public sealed class LocalConnectionsPanel : Border
         return item;
     }
 
-    private static StackPanel Row(string glyph, string name, string? detail)
+    private StackPanel Row(string glyph, string name, string? detail, int depth)
     {
         var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 1, 0, 1) };
         row.Children.Add(new TextBlock { Style = (Style)Application.Current.FindResource("Icon"), Text = glyph, Margin = new Thickness(0, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center, Opacity = 0.8 });
@@ -267,8 +268,38 @@ public sealed class LocalConnectionsPanel : Border
             text.Children.Add(new TextBlock { Text = detail, FontSize = 11, Opacity = 0.6, TextTrimming = TextTrimming.CharacterEllipsis });
         }
 
+        Fit(text, depth, 22);
         row.Children.Add(text);
         return row;
+    }
+
+    /// <summary>
+    /// Larghezza massima legata a quella del pannello: le intestazioni dell'albero hanno spazio infinito, e
+    /// senza questo i testi lunghi non vanno a capo né si accorciano con i puntini quando il pannello è stretto.
+    /// </summary>
+    private void Fit(FrameworkElement element, int depth, double extra)
+    {
+        element.SetBinding(MaxWidthProperty, new System.Windows.Data.Binding(nameof(ActualWidth))
+        {
+            Source = _tree,
+            Converter = new Shrink((19 * (depth + 1)) + extra + 26),
+        });
+    }
+
+    private sealed class Shrink(double amount) : System.Windows.Data.IValueConverter
+    {
+        public object Convert(object value, Type targetType, object parameter, System.Globalization.CultureInfo culture) =>
+            value is double width && width > 0 ? Math.Max(60, width - amount) : double.PositiveInfinity;
+
+        public object ConvertBack(object value, Type targetType, object parameter, System.Globalization.CultureInfo culture) =>
+            throw new NotSupportedException();
+    }
+
+    private TextBlock Message(string text, int depth)
+    {
+        var block = new TextBlock { Text = text, Opacity = 0.6, FontSize = 11, TextWrapping = TextWrapping.Wrap };
+        Fit(block, depth, 0);
+        return block;
     }
 
     // ------------------------------------------------------------------ portale
@@ -290,7 +321,7 @@ public sealed class LocalConnectionsPanel : Border
     {
         var group = new TreeViewItem
         {
-            Header = Row("\uE774", title, _portalLoading ? "Caricamento…" : null),
+            Header = Row("\uE774", title, _portalLoading ? "Caricamento…" : null, 0),
             Tag = new PortalGroup(kind),
             IsExpanded = _portalExpanded.Contains(kind),
             ToolTip = "Dal portale, solo i nomi: un doppio clic apre l'asset nel portale e ti colleghi da lì, come sempre.",
@@ -299,7 +330,7 @@ public sealed class LocalConnectionsPanel : Border
         {
             group.Items.Add(new TreeViewItem
             {
-                Header = new TextBlock { Text = _portalState ?? "Doppio clic per caricare", Opacity = 0.6, FontSize = 11, TextWrapping = TextWrapping.Wrap },
+                Header = Message(_portalState ?? "Doppio clic per caricare", 1),
                 Tag = new PortalGroup(kind),
             });
         }
@@ -307,7 +338,7 @@ public sealed class LocalConnectionsPanel : Border
         {
             group.Items.Add(new TreeViewItem
             {
-                Header = new TextBlock { Text = kind == Favorites ? "Nessun preferito: aggiungili con la stella nel portale." : "Nessuna connessione recente.", Opacity = 0.6, FontSize = 11, TextWrapping = TextWrapping.Wrap },
+                Header = Message(kind == Favorites ? "Nessun preferito: aggiungili con la stella nel portale." : "Nessuna connessione recente.", 1),
                 Focusable = false,
             });
         }
@@ -315,7 +346,7 @@ public sealed class LocalConnectionsPanel : Border
         {
             foreach (var entry in entries)
             {
-                group.Items.Add(PortalItem(entry, entry.Company));
+                group.Items.Add(PortalItem(entry, entry.Company, 1));
             }
         }
 
@@ -324,12 +355,12 @@ public sealed class LocalConnectionsPanel : Border
         items.Add(group);
     }
 
-    private static TreeViewItem PortalItem(PortalAssetItem item, string detail)
+    private TreeViewItem PortalItem(PortalAssetItem item, string detail, int depth)
     {
         var glyph = Enum.TryParse<ConnectionProtocol>(item.Protocol, ignoreCase: true, out var protocol) ? QuickConnectDialog.Glyph(protocol) : "\uE774";
         return new TreeViewItem
         {
-            Header = Row(glyph, item.Name, detail),
+            Header = Row(glyph, item.Name, detail, depth),
             Tag = new PortalEntry(item),
             ToolTip = $"{item.Name}\n{item.Company}\n\nSi apre nel portale: collegati da lì.",
         };
@@ -422,6 +453,27 @@ public sealed class LocalConnectionsPanel : Border
         finally
         {
             _portalLoading = false;
+            Render();
+        }
+    }
+
+    /// <summary>
+    /// Pulsante Aggiorna (F5): rilegge il file (cambiato da un altro PC con OneDrive) e, se l'accesso 365 è già
+    /// fatto, i preferiti e i recenti del portale. Non chiede mai l'accesso.
+    /// </summary>
+    private void Refresh()
+    {
+        if (_store.Reload() is { } problem)
+        {
+            Dialogs.Show(Window.GetWindow(this), "Connessioni", problem, DialogKind.Warning);
+        }
+
+        if (ShowPortal)
+        {
+            _ = LoadPortalAsync(interactive: false);
+        }
+        else
+        {
             Render();
         }
     }
@@ -544,6 +596,9 @@ public sealed class LocalConnectionsPanel : Border
             case Key.Delete when node is not null:
                 Delete(node);
                 break;
+            case Key.F5:
+                Refresh();
+                break;
             case Key.F when Keyboard.Modifiers == ModifierKeys.Control:
                 FocusSearch();
                 break;
@@ -610,7 +665,7 @@ public sealed class LocalConnectionsPanel : Border
         return item;
     }
 
-    private Button HeaderButton(string glyph, string toolTip, Action action)
+    private Button HeaderButton(string glyph, string toolTip, Action action, bool allowReadOnly = false)
     {
         var button = new Button
         {
@@ -621,7 +676,7 @@ public sealed class LocalConnectionsPanel : Border
         };
         button.Click += (_, _) =>
         {
-            if (_store.ReadOnly)
+            if (_store.ReadOnly && !allowReadOnly)
             {
                 Dialogs.Show(Window.GetWindow(this), "Connessioni in sola lettura", _store.Problem ?? "Le connessioni locali non si possono modificare.", DialogKind.Warning);
                 return;
