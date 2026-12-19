@@ -127,8 +127,8 @@ public sealed class QuickConnectDialog
         var root = new StackPanel { Margin = new Thickness(22, 18, 22, 18) };
         root.Children.Add(new TextBlock { Text = _window.Title, FontSize = 16, FontWeight = FontWeights.SemiBold });
         root.Children.Add(Hint(_editMode
-            ? "Connessione salvata su questo PC, senza portale: rete locale, VPN o cavo console."
-            : "Senza portale: rete locale, VPN o cavo console. Utente e password restano in memoria solo per questa sessione, salvo che tu salvi la connessione."));
+            ? "Connessione salvata su questo PC, senza portale."
+            : "Collegati senza portale: in rete locale, in VPN o con il cavo console."));
 
         // Protocolli come pulsanti con icona, nell'ordine dei client più diffusi.
         var chips = new WrapPanel { Margin = new Thickness(-2, 12, 0, 4) };
@@ -204,21 +204,18 @@ public sealed class QuickConnectDialog
         where.Children.Add(Field("Nome", _name, 0));
         where.Children.Add(Field("Cartella", _folder, 2));
         _saveSection.Children.Add(where);
-        var notes = Field("Note (non cifrate: niente password qui)", _notes, 0);
+        var notes = Field("Note (non cifrate)", _notes, 0);
         notes.Margin = new Thickness(0, 8, 0, 0);
         _saveSection.Children.Add(notes);
         if (ConnectorSettings.LocalPasswordsAllowed)
         {
             _saveSection.Children.Add(_remember);
             _saveSection.Children.Add(_rememberHint);
-            _rememberHint.Text = (LocalSecrets.UsePortal
-                ? "Si apre solo con il tuo accesso Microsoft 365 al portale: copiato altrove, il file non la rivela."
-                : "Solo per questo utente di Windows: copiato altrove, il file non la rivela.")
-                + " Per le credenziali dei clienti usa il portale.";
+            _rememberHint.Text = LocalSecrets.SaveHint;
         }
         else
         {
-            _saveSection.Children.Add(Hint("Le password non si salvano (impostato dall'amministratore): si chiedono a ogni connessione."));
+            _saveSection.Children.Add(Hint("L'amministratore non permette di salvare le password."));
         }
 
         if (_editMode)
@@ -269,8 +266,8 @@ public sealed class QuickConnectDialog
         if (editing.HasPassword)
         {
             _credentialHintSuffix = _store?.Secrets.ReadableHere(editing) == false
-                ? " La password salvata viene da un altro PC e qui non si legge: scrivila per usarla anche su questo PC (resta valida anche sull'altro)."
-                : " Password salvata: lascia vuoto per tenerla.";
+                ? " La password salvata è di un altro PC: riscrivila per usarla anche qui."
+                : " Lascia vuoto per tenere la password salvata.";
         }
 
         if (editing.Serial is { } serial)
@@ -320,7 +317,7 @@ public sealed class QuickConnectDialog
             }
         };
         _networkPanel.Children.Add(grid);
-        _networkPanel.Children.Add(Hint("Nome o IP, anche con la porta dopo i due punti: server.example.com, 192.0.2.10:2222, [2001:db8::1]."));
+        _networkPanel.Children.Add(Hint("Nome o IP, con la porta dopo i due punti se serve (192.0.2.10:2222)."));
         return _networkPanel;
     }
 
@@ -329,12 +326,16 @@ public sealed class QuickConnectDialog
         var line = new DockPanel();
         var refresh = new Button
         {
-            Content = new TextBlock { Style = (Style)Application.Current.FindResource("Icon"), Text = "\uE72C" },
-            ToolTip = "Rileggi le porte",
-            Padding = new Thickness(8, 4, 8, 4),
-            Margin = new Thickness(8, 4, 0, 0),
+            Content = new TextBlock { Style = (Style)Application.Current.FindResource("Icon"), Text = "\uE72C", FontSize = 16 },
+            ToolTip = "Cerca di nuovo le porte",
+            Padding = new Thickness(0),
+            Margin = new Thickness(8, 0, 0, 0),
             VerticalAlignment = VerticalAlignment.Bottom,
         };
+
+        // Pulsante quadrato, alto quanto l'elenco delle porte accanto.
+        refresh.SetBinding(FrameworkElement.HeightProperty, new System.Windows.Data.Binding(nameof(FrameworkElement.ActualHeight)) { Source = _serialPort });
+        refresh.SetBinding(FrameworkElement.WidthProperty, new System.Windows.Data.Binding(nameof(FrameworkElement.ActualHeight)) { Source = _serialPort });
         refresh.Click += (_, _) => _ = ScanAsync(keepSelection: false);
         DockPanel.SetDock(refresh, Dock.Right);
         line.Children.Add(refresh);
@@ -354,7 +355,7 @@ public sealed class QuickConnectDialog
         speed.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(150) });
         speed.ColumnDefinitions.Add(new ColumnDefinition());
         speed.Children.Add(Field("Velocità (baud)", _baud, 0));
-        var speedHint = Hint("9600 per la maggior parte degli apparati, 115200 per molti recenti.");
+        var speedHint = Hint("Di solito 9600; molti apparati recenti usano 115200.");
         speedHint.VerticalAlignment = VerticalAlignment.Bottom;
         speedHint.Margin = new Thickness(12, 0, 0, 4);
         Grid.SetColumn(speedHint, 1);
@@ -371,7 +372,7 @@ public sealed class QuickConnectDialog
         advanced.Children.Add(Field("Parità", _parity, 2));
         advanced.Children.Add(Field("Bit di stop", _stopBits, 4));
         advanced.Children.Add(Field("Flusso", _flow, 6));
-        _serialPanel.Children.Add(new Expander { Header = "Formato (predefinito 8N1, senza controllo di flusso)", Content = advanced, Margin = new Thickness(0, 8, 0, 0) });
+        _serialPanel.Children.Add(new Expander { Header = "Formato (di solito 8N1)", Content = advanced, Margin = new Thickness(0, 8, 0, 0) });
 
         ApplySerialFormat(SerialOptions.FromSetting("COM1", ConnectorSettings.SerialFormat));
         return _serialPanel;
@@ -399,17 +400,17 @@ public sealed class QuickConnectDialog
 
         _credentialHint.Text = protocol switch
         {
-            ConnectionProtocol.Serial => "Facoltativi: servono solo al pulsante Password, per scriverla quando l'apparato la chiede.",
-            ConnectionProtocol.Http or ConnectionProtocol.Https => "Facoltativi: la pagina chiede l'accesso come sempre.",
+            ConnectionProtocol.Serial => "Facoltativi: il pulsante Password li scrive quando l'apparato li chiede.",
+            ConnectionProtocol.Http or ConnectionProtocol.Https => "Facoltativi: di solito li chiede la pagina.",
             ConnectionProtocol.Telnet => "Facoltativi: il Launcher li scrive quando il server li chiede.",
             ConnectionProtocol.Rdp => "Se mancano, li chiede Windows al collegamento.",
-            _ => "Se la password manca, si chiede al collegamento.",
+            _ => "Se manca la password, si chiede al collegamento.",
         } + _credentialHintSuffix;
         _note.Text = protocol switch
         {
-            ConnectionProtocol.Ftp => "FTP: prima si prova la cifratura (FTPS); se il server non la offre, il Launcher chiede prima di mandare la password in chiaro.",
-            ConnectionProtocol.Telnet => "Telnet non è cifrato: usalo solo dove non c'è SSH.",
-            ConnectionProtocol.Http => "HTTP non è cifrato: se l'apparato lo permette usa HTTPS.",
+            ConnectionProtocol.Ftp => "Se il server FTP non è cifrato, il Launcher ti avvisa prima di mandare la password.",
+            ConnectionProtocol.Telnet => "Telnet non è cifrato: usa SSH se puoi.",
+            ConnectionProtocol.Http => "HTTP non è cifrato: usa HTTPS se puoi.",
             _ => "",
         };
         _note.Visibility = _note.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
@@ -469,14 +470,14 @@ public sealed class QuickConnectDialog
             _serialPort.SelectedItem = _serialPort.Items.Cast<ComboBoxItem>().FirstOrDefault(i => ReferenceEquals(i.Tag, choice));
             _serialStatus.Text = (choice, plugged) switch
             {
-                (null, _) => "Nessuna porta seriale: collega il cavo, la porta viene scelta da sola.",
+                (null, _) => "Nessuna porta seriale: collega il cavo.",
                 (_, not null) => $"Cavo appena collegato: scelta {plugged.Port}.",
                 _ when ReferenceEquals(choice, preferred) && choice.Score == 0 && preferred is not null && !_present.Contains(choice.Port, StringComparer.OrdinalIgnoreCase) =>
-                    $"{choice.Port} non è collegata adesso: collegando il cavo si sceglie da sola.",
+                    $"{choice.Port} non è collegata: collega il cavo.",
                 _ when ReferenceEquals(choice, preferred) => $"{choice.Port}: la porta di questa connessione.",
                 ({ LastUsed: true }, _) => $"{choice.Port}: l'adattatore usato l'ultima volta.",
-                ({ Recommended: true }, _) => $"Scelta {choice.Port}, la più adatta a una console. Collegando un altro cavo, si passa a quello.",
-                _ => "Nessun cavo console o adattatore USB riconosciuto: controlla che sia collegato.",
+                ({ Recommended: true }, _) => $"Scelta {choice.Port}, la più adatta per una console.",
+                _ => "Nessun cavo console riconosciuto: controlla che sia collegato.",
             };
         }
         finally
@@ -532,7 +533,7 @@ public sealed class QuickConnectDialog
                 port.Info.DeviceKey);
             if (!serial.IsValid)
             {
-                ShowError("Impostazioni della porta non valide: la velocità va da 50 a 4000000 baud.");
+                ShowError("La velocità va da 50 a 4000000 baud.");
                 return;
             }
 
@@ -606,7 +607,7 @@ public sealed class QuickConnectDialog
                     return null;
                 }
 
-                ShowError("Password non salvata: " + ex.Message + " Togli la spunta \"Ricorda la password\" oppure scegli la cifratura con Windows nelle Impostazioni.");
+                ShowError("Password non salvata: " + ex.Message + " Togli \"Ricorda la password\" per continuare.");
                 return null;
             }
         }

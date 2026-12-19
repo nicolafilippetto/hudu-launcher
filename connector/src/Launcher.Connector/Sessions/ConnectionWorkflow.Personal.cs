@@ -141,7 +141,7 @@ public sealed partial class ConnectionWorkflow
 
         if (token is null)
         {
-            return [.. connections.Select(c => c.PersonalCredential is { } p ? Warn(c, $"La credenziale personale \"{p.Name}\" richiede l'accesso con Microsoft 365: inseriscila a mano.") : c)];
+            return [.. connections.Select(c => c.PersonalCredential is { } p ? Warn(c, $"Inserisci a mano la credenziale personale \"{p.Name}\": serve l'accesso con Microsoft 365.") : c)];
         }
 
         VaultContent content;
@@ -165,14 +165,14 @@ public sealed partial class ConnectionWorkflow
                  + (secret is null ? "non salvata su questo PC" : $"utente {(string.IsNullOrEmpty(secret.Username) ? "assente" : "presente")}, password {(string.IsNullOrEmpty(secret.Password) ? "assente" : "presente")}"));
         if (secret is null)
         {
-            return Warn(info, $"Non hai ancora salvato la tua credenziale personale \"{personal.Name}\" su questo PC: salvala dal portale (Credenziali), poi riapri la connessione. Intanto inseriscila a mano.");
+            return Warn(info, $"La credenziale personale \"{personal.Name}\" non è su questo PC: salvala dal portale (Credenziali); per ora inseriscila a mano.");
         }
 
         // Senza password Windows la chiederebbe con la sua finestra: meglio dirlo. Il nome utente invece può
         // mancare (credenziali di sola password, o utente scritto al momento): la password si passa lo stesso.
         if (string.IsNullOrEmpty(secret.Password))
         {
-            return Warn(info, $"Nella tua credenziale personale \"{personal.Name}\" manca la password: salvala di nuovo dal portale (Credenziali > Cambia).");
+            return Warn(info, $"Nella credenziale personale \"{personal.Name}\" manca la password: salvala di nuovo dal portale.");
         }
 
         return info with { Credential = new CredentialInfo(secret.Username, secret.Password) };
@@ -186,7 +186,7 @@ public sealed partial class ConnectionWorkflow
     {
         var content = await ReadVaultAsync(portal, window, ct);
         return content.Find(personalId)?.ToCredential(DateTimeOffset.UtcNow)
-            ?? throw new PortalException("Non hai ancora salvato questa credenziale personale: salvala dal portale (Credenziali).");
+            ?? throw new PortalException("Questa credenziale personale non è su questo PC: salvala dal portale (Credenziali).");
     }
 
     /// <summary>Contenuto della cassaforte, con un token 365 fresco (può chiedere l'accesso).</summary>
@@ -270,7 +270,7 @@ public sealed partial class ConnectionWorkflow
     /// </summary>
     public async Task<T> WithLocalKeyAsync<T>(IntPtr window, Func<string, byte[], T> work, CancellationToken ct)
     {
-        var url = ConfiguredPortal ?? throw new PortalException("Indica il portale (https) nelle Impostazioni per usare la sua chiave.");
+        var url = ConfiguredPortal ?? throw new PortalException("Per cifrare con il portale, indica il suo indirizzo (https) nelle Impostazioni.");
         var portal = new PortalClient(Http, url);
         PersonalKey vault;
         byte[] key;

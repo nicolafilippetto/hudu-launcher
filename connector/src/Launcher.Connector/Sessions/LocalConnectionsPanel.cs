@@ -26,11 +26,11 @@ public sealed class LocalConnectionsPanel : Border
     private readonly TreeView _tree = new() { BorderThickness = new Thickness(0), Background = Brushes.Transparent, AllowDrop = true };
     private readonly TextBlock _empty = new()
     {
-        Text = "Nessuna connessione salvata.\nPremi + per crearne una, oppure spunta \"Salva anche tra le connessioni\" nella connessione rapida.",
+        Text = "Nessuna connessione salvata: premi + per crearne una.",
         Opacity = 0.6,
         TextWrapping = TextWrapping.Wrap,
         TextAlignment = TextAlignment.Center,
-        Margin = new Thickness(16, 24, 16, 0),
+        Margin = new Thickness(16, 8, 16, 8),
         VerticalAlignment = VerticalAlignment.Top,
     };
 
@@ -63,7 +63,7 @@ public sealed class LocalConnectionsPanel : Border
         var buttons = new StackPanel { Orientation = Orientation.Horizontal };
         buttons.Children.Add(HeaderButton("\uE710", "Nuova connessione", () => NewConnection(SelectedFolder())));
         buttons.Children.Add(HeaderButton("\uE8F4", "Nuova cartella", () => NewFolder(SelectedFolder())));
-        buttons.Children.Add(HeaderButton("\uE72C", "Aggiorna (F5): rilegge il file delle connessioni e il portale", Refresh, allowReadOnly: true));
+        buttons.Children.Add(HeaderButton("\uE72C", "Aggiorna (F5)", Refresh, allowReadOnly: true));
         buttons.Children.Add(MoreButton());
         DockPanel.SetDock(buttons, Dock.Right);
         header.Children.Add(buttons);
@@ -269,11 +269,15 @@ public sealed class LocalConnectionsPanel : Border
         return item;
     }
 
+    private const double RowHeight = 34;
+
     private StackPanel Row(string glyph, string name, string? detail, int depth)
     {
-        var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 1, 0, 1) };
+        // Stessa altezza per tutte le righe (cartelle e gruppi hanno una riga di testo, le connessioni due),
+        // con il testo centrato: lo spazio sopra e sotto è uguale.
+        var row = new StackPanel { Orientation = Orientation.Horizontal, MinHeight = RowHeight };
         row.Children.Add(new TextBlock { Style = (Style)Application.Current.FindResource("Icon"), Text = glyph, Margin = new Thickness(0, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center, Opacity = 0.8 });
-        var text = new StackPanel();
+        var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
         text.Children.Add(new TextBlock { Text = name, TextTrimming = TextTrimming.CharacterEllipsis });
         if (detail is not null)
         {
@@ -336,7 +340,7 @@ public sealed class LocalConnectionsPanel : Border
             Header = Row("\uE774", title, _portalLoading ? "Caricamento…" : null, 0),
             Tag = new PortalGroup(kind),
             IsExpanded = _portalExpanded.Contains(kind),
-            ToolTip = "Dal portale, solo i nomi: un doppio clic apre l'asset nel portale e ti colleghi da lì, come sempre.",
+            ToolTip = "Doppio clic per aprirla nel portale.",
         };
         if (entries is null || _portalState is not null)
         {
@@ -374,7 +378,7 @@ public sealed class LocalConnectionsPanel : Border
         {
             Header = Row(glyph, item.Name, detail, depth),
             Tag = new PortalEntry(item),
-            ToolTip = $"{item.Name}\n{item.Company}\n\nSi apre nel portale: collegati da lì.",
+            ToolTip = $"{item.Name}\n{item.Company}\n\nDoppio clic per aprirla nel portale.",
         };
     }
 
@@ -784,7 +788,7 @@ public sealed class LocalConnectionsPanel : Border
             var (folders, connections) = book.CountInside(node.Id);
             message = folders + connections == 0
                 ? $"Eliminare la cartella \"{folder.Name}\"? È vuota."
-                : $"Eliminare la cartella \"{folder.Name}\" con tutto il contenuto ({connections} connessioni e {folders} cartelle)? Le password salvate vengono cancellate.";
+                : $"Eliminare la cartella \"{folder.Name}\" con tutto il contenuto ({connections} connessioni e {folders} cartelle)?";
         }
         else
         {
@@ -793,7 +797,7 @@ public sealed class LocalConnectionsPanel : Border
                 return;
             }
 
-            message = $"Eliminare la connessione \"{connection.Name}\"?" + (connection.HasPassword ? " Anche la password salvata viene cancellata." : "");
+            message = $"Eliminare la connessione \"{connection.Name}\"?";
         }
 
         if (Dialogs.Confirm(owner, "Elimina", message, "Elimina", kind: DialogKind.Warning, confirmIsDefault: false))
@@ -922,7 +926,7 @@ public sealed class LocalConnectionsPanel : Border
             {
                 var opened = await _store.Secrets.UnprotectAsync(selected.Connections, CancellationToken.None);
                 if (opened.Unreadable.Count > 0 && !Dialogs.Confirm(owner, "Esportazione",
-                        $"{opened.Unreadable.Count} password non si possono leggere su questo PC e non saranno nel file. {opened.Problem}\n\nEsportare lo stesso?",
+                        $"{opened.Unreadable.Count} password non si leggono su questo PC e non saranno nel file. Esportare lo stesso?",
                         "Esporta", kind: DialogKind.Warning))
                 {
                     return;
@@ -937,7 +941,7 @@ public sealed class LocalConnectionsPanel : Border
             Log.Info($"Connessioni locali esportate: {selected.Connections.Count}" + (passwords is null ? " senza password" : $", {passwords.Count} password cifrate con frase"));
             Dialogs.Show(owner, "Esportazione completata",
                 $"Esportate {selected.Connections.Count} connessioni in {Path.GetFileName(save.FileName)}." +
-                (passwords is null ? " Nessuna password nel file." : $" {passwords.Count} password, tutto cifrato con la frase."));
+                (passwords is null ? "" : $" Con {passwords.Count} password, cifrate con la frase."));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or LocalExportException or PortalException)
         {
@@ -1031,18 +1035,18 @@ public sealed class LocalConnectionsPanel : Border
             var passwordNote = "";
             if (result.Passwords.Count > 0 && !ConnectorSettings.LocalPasswordsAllowed)
             {
-                passwordNote = " Le password non sono state importate: su questo PC non si salvano (impostato dall'amministratore).";
+                passwordNote = " Password non importate: l'amministratore non permette di salvarle.";
             }
             else if (result.Passwords.Count > 0)
             {
                 try
                 {
                     protectedPasswords = await _store.Secrets.ProtectAsync(result.Passwords, CancellationToken.None);
-                    passwordNote = $" {protectedPasswords.Count} password salvate, cifrate " + (LocalSecrets.UsePortal ? "con la chiave del portale." : "con Windows.");
+                    passwordNote = $" Con {protectedPasswords.Count} password.";
                 }
                 catch (PortalException ex)
                 {
-                    if (!Dialogs.Confirm(owner, "Importazione", $"Le password non si possono cifrare con la chiave del portale: {ex.Message}\n\nImportare le connessioni senza password?",
+                    if (!Dialogs.Confirm(owner, "Importazione", $"Le password non si possono cifrare ({ex.Message}). Importare le connessioni senza password?",
                             "Importa senza password", kind: DialogKind.Warning))
                     {
                         return;
@@ -1062,7 +1066,7 @@ public sealed class LocalConnectionsPanel : Border
                 Select(new Node(result.ContainerId, IsFolder: true));
                 Dialogs.Show(owner, "Importazione completata",
                     $"Importate {result.Connections} connessioni nella cartella \"{imported.Folder(result.ContainerId)?.Name}\".{passwordNote}" +
-                    (warnings.Count > 0 ? $" {warnings.Count} elementi non validi sono stati scartati (dettagli nel registro)." : ""));
+                    (warnings.Count > 0 ? $" {warnings.Count} elementi non validi scartati." : ""));
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or LocalExportException)

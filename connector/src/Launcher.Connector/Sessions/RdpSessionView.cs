@@ -90,7 +90,7 @@ public sealed class RdpSessionView : ISessionView
         {
             if (code is 0 or -1073741715)
             {
-                SetStatus("Credenziali rifiutate dal server: inseriscile a mano o correggi la credenziale nel portale");
+                SetStatus("Credenziali rifiutate: scrivile a mano o correggile nel portale");
             }
         };
         _formsHost.SizeChanged += (_, _) =>
@@ -132,15 +132,15 @@ public sealed class RdpSessionView : ISessionView
         new("Sessione",
         [
             new SessionCommand("\uE72C", "Riconnetti", "Chiude e riapre la sessione con le stesse impostazioni", Reconnect) { CanExecute = () => !_closing },
-            new SessionCommand("\uEA14", "Disconnetti", "Disconnette lasciando aperta la scheda (la sessione resta attiva sul server)", Disconnect)
+            new SessionCommand("\uEA14", "Disconnetti", "Disconnette e lascia aperta la scheda", Disconnect)
             {
                 CanExecute = () => !_closing && _state is SessionState.Connected or SessionState.Connecting,
             },
-            new SessionCommand("\uE740", "Schermo intero", "Schermo intero (Ctrl+Alt+Pausa per tornare alla finestra)", SetFullScreen) { CanExecute = () => Ready },
+            new SessionCommand("\uE740", "Schermo intero", "Schermo intero (Ctrl+Alt+Pausa per uscire)", SetFullScreen) { CanExecute = () => Ready },
         ]),
         new("Appunti",
         [
-            new SessionCommand("\uE77F", "Digita appunti", "Digita il testo degli appunti nella sessione, tasto per tasto: utile alla schermata di accesso, nelle console o dove incollare non funziona",
+            new SessionCommand("\uE77F", "Digita appunti", "Scrive gli appunti tasto per tasto, dove incollare non funziona",
                 () => _ = TypeClipboardAsync()) { CanExecute = () => CanType },
             new SessionCommand("\uE722", "Screenshot", "Copia negli appunti un'immagine della sessione", () => _ = ScreenshotAsync(save: false)) { CanExecute = () => Ready },
             new SessionCommand("\uE74E", "Salva immagine", "Salva un'immagine della sessione in un file PNG", () => _ = ScreenshotAsync(save: true)) { CanExecute = () => Ready },
@@ -157,14 +157,14 @@ public sealed class RdpSessionView : ISessionView
         ]),
         new("Visualizzazione",
         [
-            new SessionCommand("\uE9A6", "Adatta", "Scala l'immagine nella scheda invece di cambiare la risoluzione del server", ToggleSmartSizing)
+            new SessionCommand("\uE9A6", "Adatta", "Adatta l'immagine alla scheda", ToggleSmartSizing)
             {
                 CanExecute = () => _rdp.IsHandleCreated && !_closing && !_resizeUnsupported,
                 IsChecked = () => _smartSizing || _resizeUnsupported,
             },
             new SessionCommand("\uE71F", "Riduci", "Rimpicciolisce testi e finestre nella sessione", () => Zoom(-1)) { CanExecute = () => CanZoom(-1) },
             new SessionCommand("\uE8A3", "Ingrandisci", "Ingrandisce testi e finestre nella sessione", () => Zoom(1)) { CanExecute = () => CanZoom(1) },
-            new SessionCommand("\uE890", "Solo visualizzazione", "Blocca mouse e tastiera verso la sessione: si guarda senza intervenire", ToggleViewOnly)
+            new SessionCommand("\uE890", "Solo visualizzazione", "Guarda la sessione senza mouse e tastiera", ToggleViewOnly)
             {
                 CanExecute = () => Ready,
                 IsChecked = () => _viewOnly,
@@ -334,16 +334,16 @@ public sealed class RdpSessionView : ISessionView
         var text = failure;
         if (!_manual && _personal is { } personal)
         {
-            text += $" Il Launcher ha usato la tua credenziale personale \"{personal.Name}\".";
+            text += $" Era la tua credenziale personale \"{personal.Name}\".";
         }
         else if (!_manual && !string.IsNullOrEmpty(_credential?.Password))
         {
-            text += " Il Launcher ha usato la credenziale salvata in Hudu: se è vecchia va aggiornata lì (o da chi gestisce la documentazione del cliente).";
+            text += " Era la credenziale salvata in Hudu: se è vecchia, va aggiornata lì.";
         }
 
         if (RdpLogonFailure.NeedsAdministrator(reason))
         {
-            text += " Va sistemato sul server o nel dominio del cliente, poi si riprova.";
+            text += " Va sistemato sul server o nel dominio.";
         }
 
         ShowEnded("Credenziali rifiutate", text);
@@ -630,8 +630,7 @@ public sealed class RdpSessionView : ISessionView
         if (text.Length > ClipboardTyping.MaxCharacters)
         {
             Dialogs.Show(Window.GetWindow(_root), "Testo troppo lungo",
-                $"Gli appunti contengono {text.Length} caratteri: se ne possono digitare al massimo {ClipboardTyping.MaxCharacters}. " +
-                "Per testi lunghi usa gli appunti condivisi o copia un file.", DialogKind.Warning);
+                $"Si possono scrivere al massimo {ClipboardTyping.MaxCharacters} caratteri; gli appunti ne hanno {text.Length}.", DialogKind.Warning);
             return;
         }
 
@@ -887,7 +886,7 @@ public sealed class RdpSessionView : ISessionView
         {
             _disconnectRequested = false;
             SetStatus("Disconnesso", SessionState.Disconnected);
-            ShowEnded("Disconnesso", "La sessione resta attiva sul server: con Riconnetti si riprende da dove si era rimasti.");
+            ShowEnded("Disconnesso", "La sessione resta attiva sul server: premi Riconnetti per riprenderla.");
             return;
         }
 
@@ -911,7 +910,7 @@ public sealed class RdpSessionView : ISessionView
         {
             // Accesso non riuscito per un motivo non previsto, con la finestra di Windows disattivata:
             // resta la possibilità di scrivere le credenziali a mano (o di sceglierne un'altra).
-            _endedText.Text += " Se il problema sono le credenziali, puoi sceglierne altre o scriverle a mano.";
+            _endedText.Text += " Puoi scegliere altre credenziali o scriverle a mano.";
             ShowCredentialActions(update: false);
         }
     }

@@ -120,9 +120,7 @@ public sealed class RustDeskTunnels
                         var label = string.IsNullOrWhiteSpace(peerName) ? peerId : $"{peerName} ({peerId})";
                         Log.Warn($"Tunnel non aperto: regole scritte in {PeerFilePath(exe, peerId)} per {Path.GetFileName(exe)}");
                         throw new RustDeskException(
-                            $"Il tunnel verso il jump host {label} non si apre. Apri RustDesk, cerca \"{peerName ?? peerId}\" nella rubrica, " +
-                            "collegati una volta (controllo remoto), chiudi la sessione e rilancia la connessione dal portale. " +
-                            "Se ancora non va, aggiorna RustDesk sul jump host.");
+                            $"Il tunnel verso {label} non si apre: collegati una volta a \"{peerName ?? peerId}\" da RustDesk, chiudi e riprova.");
                     }
                 }
 
@@ -464,8 +462,7 @@ public sealed class RustDeskTunnels
 
     public static string LocateExecutable() =>
         TryLocateExecutable() ?? throw new RustDeskException(
-            "Client RustDesk non trovato. Installalo, oppure indica il percorso nel portale (Impostazioni → RustDesk) " +
-            @"o nel registro (HKCU\Software\HuduLauncher, valore RustDeskPath).");
+            "RustDesk non trovato: installalo o indica il percorso nel portale (Impostazioni → RustDesk).");
 
     /// <summary>Percorso indicato dall'admin del portale, già verificato (dentro Programmi ed esistente).</summary>
     private static string? _portalClientPath;

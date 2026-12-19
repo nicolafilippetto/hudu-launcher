@@ -73,6 +73,7 @@ public static class Program
 
         WebViewOverrides.Clear();
         ProtocolRegistration.Register();
+        _ = Task.Run(ShortcutRepair.Run);
         AutoStart.Refresh();
         var background = AutoStart.IsBackgroundStart(args);
         Log.Info($"Avvio del processo: {startup} prima del codice del Launcher" + (background ? " (in background, all'accesso a Windows o dopo un aggiornamento)" : ""));
@@ -86,11 +87,8 @@ public static class Program
         var app = new App(null);
         app.InitializeComponent();
         Sessions.Dialogs.Show(null, "Installa il Launcher con il tuo account",
-            $"Il Launcher è stato avviato con l'account {processUser}, ma in Windows è collegato {sessionUser}.\n\n" +
-            "Il Launcher si installa per utente, senza diritti amministrativi: avvia l'installer con un doppio clic dal tuo " +
-            "account normale, senza \"Esegui come amministratore\" né \"Esegui come altro utente\".\n\n" +
-            $"Per togliere la copia installata in {processUser}: Impostazioni > App > App installate > Hudu Launcher > Disinstalla, " +
-            "accedendo con quell'account.",
+            $"Il Launcher è partito con l'account {processUser}, ma in Windows sei collegato come {sessionUser}.\n\n" +
+            "Avvia l'installer con un doppio clic, senza \"Esegui come amministratore\".",
             Sessions.DialogKind.Warning);
     }
 

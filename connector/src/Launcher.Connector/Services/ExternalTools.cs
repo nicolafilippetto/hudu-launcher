@@ -29,8 +29,7 @@ public static class Winbox
         }
 
         if (!Dialogs.Confirm(owner, "Dov'è WinBox?",
-                "Per aprire le connessioni MikroTik il Launcher usa WinBox già presente sul PC. Indica una volta dove si trova winbox.exe " +
-                "(si può cambiare in seguito dalle impostazioni del Launcher).", "Sfoglia…"))
+                "Indica una volta dove si trova winbox.exe sul PC.", "Sfoglia…"))
         {
             return null;
         }
@@ -97,7 +96,7 @@ public sealed class OracleTnsNames
     public (string Alias, string File) Add(Window? owner, string host, int port, DatabaseInfo database)
     {
         var file = WritableFile(owner) ?? throw new InvalidOperationException(
-            "Connessione Oracle annullata: serve un tnsnames.ora modificabile in cui aggiungere la voce HUDULAUNCHER.");
+            "Connessione Oracle annullata: serve un tnsnames.ora modificabile.");
         var number = 1;
         while (_active.ContainsKey(TnsNames.Alias(number)))
         {
@@ -163,15 +162,14 @@ public sealed class OracleTnsNames
         if (ConnectorSettings.TnsNamesPathFromPolicy)
         {
             Dialogs.Show(owner, "tnsnames.ora non modificabile",
-                "Il file indicato dall'amministratore non esiste o è in sola lettura: il Launcher non può aggiungere la connessione.",
+                "Il file indicato dall'amministratore non esiste o è in sola lettura.",
                 DialogKind.Warning, current);
             return null;
         }
 
         var message = current is null
-            ? "Per le connessioni Oracle il Launcher aggiunge in fondo al tuo tnsnames.ora una voce chiamata HUDULAUNCHER_1 " +
-              "(poi _2, _3…), da scegliere nel tuo programma per il database. Indica una volta il file da usare: deve essere modificabile."
-            : "Il tnsnames.ora scelto non è più modificabile (o non esiste più). Scegline un altro, oppure annulla la connessione.";
+            ? "Indica una volta il tuo tnsnames.ora: il Launcher ci aggiunge le voci HUDULAUNCHER_1, _2…"
+            : "Il tnsnames.ora scelto non è più modificabile: scegline un altro.";
         if (!Dialogs.Confirm(owner, "Quale tnsnames.ora?", message, "Sfoglia…", "Annulla la connessione", detail: current))
         {
             return null;
@@ -213,8 +211,7 @@ public sealed class OracleTnsNames
 
             Log.Warn($"tnsnames.ora non scrivibile: {dialog.FileName} ({reason})");
             if (!Dialogs.Confirm(owner, "File in sola lettura",
-                    "Il Launcher non può modificare questo file, quindi non lo salva. Di solito succede con i file dentro " +
-                    "C:\\Program Files: scegli un tnsnames.ora nella tua cartella (quello indicato da TNS_ADMIN, o la copia usata dal tuo programma).",
+                    "Il Launcher non può modificare questo file: scegline uno nella tua cartella, non in C:\\Program Files.",
                     "Scegli un altro file", "Annulla", DialogKind.Warning, $"{dialog.FileName}\n{reason}"))
             {
                 return null;

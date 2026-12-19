@@ -244,7 +244,7 @@ public sealed class PortalClient(HttpClient http, Uri portal)
 
     public static Uri ValidatePortalUrl(string? value) =>
         TryNormalizePortalUrl(value)
-        ?? throw new PortalException("Indirizzo del portale non configurato o non valido: serve https (http solo su indirizzi IP interni, per prova).");
+        ?? throw new PortalException("Indirizzo del portale mancante o non valido: deve iniziare con https://.");
 
     /// <summary>
     /// Riduce l'indirizzo a schema://host:porta/. Ammessi https, oppure http verso localhost o un

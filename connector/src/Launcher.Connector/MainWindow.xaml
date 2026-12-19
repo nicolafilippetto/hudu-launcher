@@ -38,7 +38,7 @@
                                 </Button>
                                 <Button DockPanel.Dock="Right" Style="{StaticResource RibbonButton}" Margin="6,0,0,2" Padding="8,4"
                                         Click="OnQuickConnect" Loaded="OnQuickConnectButtonLoaded"
-                                        ToolTip="Connessione rapida: indirizzo o porta seriale, senza portale">
+                                        ToolTip="Connessione rapida, senza portale">
                                     <TextBlock Style="{StaticResource Icon}" Text="&#xE710;" FontSize="12" />
                                 </Button>
                                 <ScrollViewer HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled"
@@ -58,9 +58,9 @@
             <TextBlock Style="{StaticResource Icon}" Text="&#xE7F4;" FontSize="48" HorizontalAlignment="Center" Opacity="0.5" />
             <TextBlock Text="Nessuna connessione aperta" FontSize="20" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,16,0,6" />
             <TextBlock Style="{StaticResource Muted}" TextAlignment="Center"
-                       Text="Scegli un server nel portale e premi il pulsante di connessione: si aprirà qui, già autenticato." />
+                       Text="Scegli un server nel portale: si aprirà qui, già autenticato." />
             <TextBlock x:Name="QuickConnectHint" Style="{StaticResource Muted}" TextAlignment="Center" Margin="0,6,0,0"
-                       Text="Senza portale (rete locale, VPN o cavo console) usa la connessione rapida." />
+                       Text="Senza portale, usa la connessione rapida." />
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,18,0,0">
                 <Button x:Name="OpenPortalButton" Content="Apri il portale" Padding="18,6" Click="OnOpenPortal" />
                 <Button x:Name="QuickConnectButton" Padding="18,6" Margin="10,0,0,0" Click="OnQuickConnect">
@@ -78,7 +78,7 @@
         <Border Grid.Row="1" Padding="12,5" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource {x:Static SystemColors.ActiveBorderBrushKey}}">
             <DockPanel>
                 <Button x:Name="LocalPanelButton" DockPanel.Dock="Left" Style="{StaticResource ToolButton}" Margin="0,0,10,0" Click="OnToggleLocalPanel"
-                        ToolTip="Mostra o nascondi le connessioni salvate su questo PC">
+                        ToolTip="Mostra o nascondi le connessioni">
                     <StackPanel Orientation="Horizontal">
                         <TextBlock Style="{StaticResource Icon}" Text="&#xE8A0;" Margin="0,0,6,0" />
                         <TextBlock Text="Connessioni" />
@@ -86,14 +86,14 @@
                 </Button>
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
                     <Button x:Name="UpdateButton" Style="{StaticResource ToolButton}" Click="OnUpdateClick" Visibility="Collapsed"
-                            ToolTip="Aggiornamento del Launcher distribuito dal portale">
+                            ToolTip="Aggiornamento del Launcher">
                         <StackPanel Orientation="Horizontal">
                             <TextBlock Style="{StaticResource Icon}" Text="&#xE896;" Margin="0,0,6,0" Foreground="{StaticResource AccentBrush}" />
                             <TextBlock x:Name="UpdateButtonText" Text="Aggiorna" />
                         </StackPanel>
                     </Button>
                     <Button x:Name="PersonalButton" Style="{StaticResource ToolButton}" Click="OnPersonalClick" Visibility="Collapsed"
-                            ToolTip="Credenziali personali salvate in questo PC (si gestiscono dal portale)">
+                            ToolTip="Credenziali personali su questo PC">
                         <StackPanel Orientation="Horizontal">
                             <TextBlock Style="{StaticResource Icon}" Text="&#xE8D7;" Margin="0,0,6,0" />
                             <TextBlock x:Name="PersonalButtonText" Text="Credenziali" />
@@ -101,7 +101,7 @@
                         </StackPanel>
                     </Button>
                     <Button x:Name="OfflineButton" Style="{StaticResource ToolButton}" Click="OnOfflineMenu" Visibility="Collapsed"
-                            ToolTip="Connessioni dirette pronte da usare senza internet">
+                            ToolTip="Connessioni pronte anche senza internet">
                         <StackPanel Orientation="Horizontal">
                             <TextBlock Style="{StaticResource Icon}" Text="&#xE896;" Margin="0,0,6,0" />
                             <TextBlock x:Name="OfflineButtonText" Text="Offline" />

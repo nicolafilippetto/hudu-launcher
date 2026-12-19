@@ -28,8 +28,7 @@ public static class LocalExportDialogs
         phrasePanel.Children.Add(phrase);
         phrasePanel.Children.Add(Label("Ripeti la frase"));
         phrasePanel.Children.Add(again);
-        phrasePanel.Children.Add(Hint("Tutto il file viene cifrato, anche nomi e indirizzi. Senza la frase non si apre e non si recupera: " +
-                                      "comunicala a parte, mai insieme al file."));
+        phrasePanel.Children.Add(Hint("Senza la frase il file non si apre: mandala a parte, mai insieme al file."));
         with.Checked += (_, _) =>
         {
             phrasePanel.Visibility = Visibility.Visible;
@@ -66,7 +65,7 @@ public static class LocalExportDialogs
         var panel = new StackPanel { Margin = new Thickness(20) };
         panel.Children.Add(new TextBlock { Text = $"{what}: {connections} connessioni.", TextWrapping = TextWrapping.Wrap });
         panel.Children.Add(without);
-        panel.Children.Add(Hint("Il file si legge con qualsiasi editor: nomi, indirizzi e utenti, niente password."));
+        panel.Children.Add(Hint("File leggibile da tutti, senza password."));
         panel.Children.Add(with);
         panel.Children.Add(phrasePanel);
         panel.Children.Add(error);
@@ -102,7 +101,7 @@ public static class LocalExportDialogs
             }
         };
         var panel = new StackPanel { Margin = new Thickness(18) };
-        panel.Children.Add(new TextBlock { Text = $"\"{file}\" contiene password ed è cifrato: scrivi la frase scelta all'esportazione.", TextWrapping = TextWrapping.Wrap });
+        panel.Children.Add(new TextBlock { Text = $"\"{file}\" è cifrato: scrivi la frase usata per esportarlo.", TextWrapping = TextWrapping.Wrap });
         panel.Children.Add(phrase);
         panel.Children.Add(message);
         panel.Children.Add(Buttons(ok));

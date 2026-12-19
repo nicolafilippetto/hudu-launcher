@@ -36,7 +36,7 @@ public static class SettingsDialog
         var autoStartPolicy = ConnectorSettings.AutoStartPolicy;
         var autoStart = new CheckBox
         {
-            Content = "Tieni il Launcher pronto in background (avvio con Windows)",
+            Content = "Avvia con Windows, in background",
             IsChecked = AutoStart.IsWanted,
             IsEnabled = autoStartPolicy is null,
             Margin = new Thickness(0, 6, 0, 4),
@@ -46,7 +46,7 @@ public static class SettingsDialog
         var passwordsPolicy = ConnectorSettings.LocalPasswordsPortalFromPolicy;
         var windowsKey = new RadioButton
         {
-            Content = "Con Windows: valgono solo su questo PC",
+            Content = "Cifrate con Windows: solo su questo PC",
             IsChecked = !ConnectorSettings.LocalPasswordsPortal,
             IsEnabled = !passwordsPolicy,
             Margin = new Thickness(0, 6, 0, 0),
@@ -55,7 +55,7 @@ public static class SettingsDialog
         var portalReady = ConnectionWorkflow.ConfiguredPortal is not null;
         var portalKey = new RadioButton
         {
-            Content = "Con la chiave del portale: valgono su tutti i tuoi PC",
+            Content = "Cifrate con il portale: su tutti i tuoi PC",
             IsChecked = ConnectorSettings.LocalPasswordsPortal,
             IsEnabled = !passwordsPolicy && (portalReady || ConnectorSettings.LocalPasswordsPortal),
             Margin = new Thickness(0, 4, 0, 0),
@@ -90,8 +90,7 @@ public static class SettingsDialog
             }
             catch (PortalException)
             {
-                error.Text = "Indirizzo non valido: serve un indirizzo https, ad esempio https://launcher.example.com " +
-                             "(http solo verso un indirizzo IP interno, per prova).";
+                error.Text = "Indirizzo non valido: deve iniziare con https://, ad esempio https://launcher.example.com.";
                 error.Visibility = Visibility.Visible;
             }
         };
@@ -102,8 +101,8 @@ public static class SettingsDialog
         panel.Children.Add(new TextBlock
         {
             Text = fromPolicy
-                ? "Impostato dall'amministratore tramite criterio: non modificabile da qui."
-                : "Lo stesso indirizzo che apri nel browser per vedere le connessioni. Se resta vuoto, viene proposto dal primo link del portale.",
+                ? "Impostato dall'amministratore."
+                : "Lo stesso indirizzo che apri nel browser.",
             Opacity = 0.7,
             TextWrapping = TextWrapping.Wrap,
             Margin = new Thickness(0, 0, 0, 10),
@@ -113,10 +112,8 @@ public static class SettingsDialog
         panel.Children.Add(new TextBlock
         {
             Text = autoStartPolicy is null
-                ? "Il Launcher parte all'accesso a Windows senza finestra e resta nell'area di notifica (vicino all'orologio): " +
-                  "tiene pronto l'accesso Microsoft 365 e si aggiorna da solo, così le connessioni dal portale partono subito. " +
-                  "Chiudendo la finestra resta attivo; per uscire del tutto usa Esci dall'icona."
-                : "Impostato dall'amministratore tramite criterio.",
+                ? "Le connessioni partono subito; per chiuderlo del tutto usa Esci dall'icona vicino all'orologio."
+                : "Impostato dall'amministratore.",
             Opacity = 0.7,
             TextWrapping = TextWrapping.Wrap,
         });
@@ -128,20 +125,19 @@ public static class SettingsDialog
             panel.Children.Add(new TextBlock
             {
                 Text = passwordsPolicy
-                    ? "Impostato dall'amministratore tramite criterio."
-                    : "Vale per le password salvate da adesso; quelle già salvate restano come sono. Con Windows, se le connessioni " +
-                      "sono nei Documenti sincronizzati (OneDrive), una password scritta su un altro PC si aggiunge per quel PC e " +
-                      "vale su entrambi. La chiave del portale richiede il portale qui sopra (https), l'accesso Microsoft 365 e " +
-                      "le credenziali personali attive nel portale" + (portalReady ? "." : ": ora il portale non è indicato, quindi si usa Windows."),
+                    ? "Impostato dall'amministratore."
+                    : portalReady
+                        ? "Vale per le password che salvi da adesso."
+                        : "Per usare il portale, indica prima il suo indirizzo qui sopra.",
                 Opacity = 0.7,
                 TextWrapping = TextWrapping.Wrap,
             });
         }
 
         panel.Children.Add(PathRow(window, "WinBox (MikroTik)", () => ConnectorSettings.WinboxPath, ConnectorSettings.WinboxPathFromPolicy,
-            Winbox.Browse, "Si chiede alla prima connessione WinBox."));
+            Winbox.Browse, "Se manca, si chiede alla prima connessione WinBox."));
         panel.Children.Add(PathRow(window, "tnsnames.ora per le connessioni Oracle", () => ConnectorSettings.TnsNamesPath, ConnectorSettings.TnsNamesPathFromPolicy,
-            OracleTnsNames.Browse, "Si chiede alla prima connessione Oracle; deve essere modificabile."));
+            OracleTnsNames.Browse, "Se manca, si chiede alla prima connessione Oracle."));
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 10, 0, 0) };
         buttons.Children.Add(save);
         buttons.Children.Add(cancel);
@@ -177,7 +173,7 @@ public static class SettingsDialog
         row.Children.Add(line);
         row.Children.Add(new TextBlock
         {
-            Text = fromPolicy ? "Impostato dall'amministratore tramite criterio." : (current() is null ? "Non ancora indicato. " : "") + hint,
+            Text = fromPolicy ? "Impostato dall'amministratore." : hint,
             Opacity = 0.7,
             TextWrapping = TextWrapping.Wrap,
         });

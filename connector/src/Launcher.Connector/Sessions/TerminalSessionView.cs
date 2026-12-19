@@ -146,15 +146,15 @@ public sealed class TerminalSessionView : ISessionView
     [
         new("Sessione",
         [
-            new SessionCommand("\uE72C", "Riconnetti", "Chiude il collegamento e lo riapre nello stesso terminale", () => _ = ConnectAsync())
+            new SessionCommand("\uE72C", "Riconnetti", "Riapre il collegamento nello stesso terminale", () => _ = ConnectAsync())
             {
                 CanExecute = () => WebReady && !_connecting,
             },
-            new SessionCommand("\uEA14", "Disconnetti", "Chiude il collegamento lasciando aperta la scheda con il testo ricevuto", Disconnect)
+            new SessionCommand("\uEA14", "Disconnetti", "Chiude il collegamento e lascia aperta la scheda", Disconnect)
             {
                 CanExecute = () => _state == SessionState.Connected,
             },
-            new SessionCommand("\uE8D7", "Password", "Scrive la password dell'accesso quando il server la chiede di nuovo (sudo, su…) e preme Invio", RequestPassword)
+            new SessionCommand("\uE8D7", "Password", "Scrive la password quando il server la chiede (sudo, su…)", RequestPassword)
             {
                 CanExecute = () => _state == SessionState.Connected && !string.IsNullOrEmpty(_backend?.Password),
             },
@@ -164,12 +164,12 @@ public sealed class TerminalSessionView : ISessionView
             {
                 new CommandGroup("Seriale",
                 [
-                    new SessionCommand("\uEC48", "Velocità", "Cambia la velocità della porta e la riapre: se compaiono caratteri strani, la velocità non è quella dell'apparato")
+                    new SessionCommand("\uEC48", "Velocità", "Cambia la velocità: serve se compaiono caratteri strani")
                     {
                         CanExecute = () => WebReady && !_connecting,
                         LoadMenu = () => Task.FromResult(BaudMenu()),
                     },
-                    new SessionCommand("\uE945", "Break", "Invia il segnale di interruzione (Break): serve, per esempio, a entrare nella modalità di recupero di alcuni apparati mentre si avviano", () => _ = SendBreakAsync())
+                    new SessionCommand("\uE945", "Break", "Invia il segnale Break, per esempio per il recupero di un apparato all'avvio", () => _ = SendBreakAsync())
                     {
                         CanExecute = () => _state == SessionState.Connected,
                     },
@@ -181,12 +181,12 @@ public sealed class TerminalSessionView : ISessionView
             {
                 new CommandGroup("Server",
                 [
-                    new SessionCommand("\uE7C4", "Sessioni", "Sessioni tmux o screen sul server: restano attive anche se il collegamento cade")
+                    new SessionCommand("\uE7C4", "Sessioni", "Sessioni tmux o screen: restano attive se il collegamento cade")
                     {
                         CanExecute = () => _state == SessionState.Connected,
                         LoadMenu = LoadSessionsAsync,
                     },
-                    new SessionCommand("\uE8B7", "File", "File del server e del PC in una scheda collegata (SFTP, o SCP se il server non ha SFTP): trasferimenti anche con sudo", OpenFiles)
+                    new SessionCommand("\uE8B7", "File", "Apre i file del server in una scheda collegata", OpenFiles)
                     {
                         CanExecute = () => _state == SessionState.Connected && Connection is not null,
                     },
@@ -195,11 +195,11 @@ public sealed class TerminalSessionView : ISessionView
             : [],
         new("Appunti",
         [
-            new SessionCommand("\uE8C8", "Copia", "Copia il testo selezionato (anche Ctrl+Maiusc+C; selezionando si copia già)", () => PostJson(new { type = "copy-selection" }))
+            new SessionCommand("\uE8C8", "Copia", "Copia il testo selezionato (Ctrl+Maiusc+C)", () => PostJson(new { type = "copy-selection" }))
             {
                 CanExecute = () => WebReady,
             },
-            new SessionCommand("\uE77F", "Incolla", "Incolla gli appunti nel terminale (anche tasto destro o Ctrl+Maiusc+V)", Paste)
+            new SessionCommand("\uE77F", "Incolla", "Incolla nel terminale (tasto destro o Ctrl+Maiusc+V)", Paste)
             {
                 CanExecute = () => _state == SessionState.Connected,
             },
@@ -210,19 +210,19 @@ public sealed class TerminalSessionView : ISessionView
         ]),
         new("Terminale",
         [
-            new SessionCommand("\uE75C", "Pulisci", "Svuota lo schermo e la cronologia del terminale (non invia nulla al server)", () => PostJson(new { type = "clear" }))
+            new SessionCommand("\uE75C", "Pulisci", "Svuota lo schermo del terminale", () => PostJson(new { type = "clear" }))
             {
                 CanExecute = () => WebReady,
             },
-            new SessionCommand("\uE74E", "Salva testo", "Salva in un file di testo tutto l'output del terminale", () => PostJson(new { type = "export" }))
+            new SessionCommand("\uE74E", "Salva testo", "Salva tutto il testo del terminale in un file", () => PostJson(new { type = "export" }))
             {
                 CanExecute = () => WebReady,
             },
-            new SessionCommand("\uE8E7", "Riduci", "Testo più piccolo (anche Ctrl+rotellina)", () => PostJson(new { type = "zoom", delta = -1 }))
+            new SessionCommand("\uE8E7", "Riduci", "Testo più piccolo (Ctrl+rotellina)", () => PostJson(new { type = "zoom", delta = -1 }))
             {
                 CanExecute = () => WebReady,
             },
-            new SessionCommand("\uE8E8", "Ingrandisci", "Testo più grande (anche Ctrl+rotellina)", () => PostJson(new { type = "zoom", delta = 1 }))
+            new SessionCommand("\uE8E8", "Ingrandisci", "Testo più grande (Ctrl+rotellina)", () => PostJson(new { type = "zoom", delta = 1 }))
             {
                 CanExecute = () => WebReady,
             },
@@ -316,7 +316,7 @@ public sealed class TerminalSessionView : ISessionView
                 {
                     // Molte console non scrivono niente finché non si preme Invio: il Launcher non lo preme da
                     // solo (a un apparato in avvio arriverebbe una risposta non voluta).
-                    WriteLine("\u001b[90mPorta aperta. Se il prompt non compare premi Invio; se compaiono caratteri strani cambia la velocità dal pulsante Velocità.\u001b[0m");
+                    WriteLine("\u001b[90mPorta aperta: se il prompt non compare, premi Invio.\u001b[0m");
                 }
             }
         }
@@ -355,7 +355,7 @@ public sealed class TerminalSessionView : ISessionView
 
         _backend = null;
         backend.Dispose();
-        WriteLine("\r\n\u001b[33mDisconnesso. Riconnetti per riaprire il collegamento.\u001b[0m");
+        WriteLine("\r\n\u001b[33mDisconnesso: premi Riconnetti per riaprire.\u001b[0m");
         SetStatus("Disconnesso", SessionState.Disconnected);
     }
 
@@ -436,8 +436,7 @@ public sealed class TerminalSessionView : ISessionView
             SafeWrite(backend => backend.Send(password + "\r"));
         }
         else if (Dialogs.Confirm(Window.GetWindow(_root), "Il server non sta chiedendo la password",
-            "La riga del terminale non è una richiesta di password: scritta lì resterebbe visibile sullo schermo. " +
-            "Scriverla comunque, senza premere Invio?", "Scrivi senza Invio", kind: DialogKind.Warning, confirmIsDefault: false))
+            "Il server non sta chiedendo una password: resterebbe visibile sullo schermo. Scriverla comunque, senza Invio?", "Scrivi senza Invio", kind: DialogKind.Warning, confirmIsDefault: false))
         {
             SafeWrite(backend => backend.Send(password));
         }
@@ -474,7 +473,7 @@ public sealed class TerminalSessionView : ISessionView
         }
 
         var kind = hasTmux ? MultiplexerKind.Tmux : MultiplexerKind.Screen;
-        items.Add(new SessionCommand("\uE710", "Nuova sessione…", $"Crea una sessione {Name(kind)} e la apre in una scheda collegata",
+        items.Add(new SessionCommand("\uE710", "Nuova sessione…", $"Apre una nuova sessione {Name(kind)} in una scheda collegata",
             () => NewSession(kind, sessions)));
         return items;
     }
@@ -485,7 +484,7 @@ public sealed class TerminalSessionView : ISessionView
         var detail = session.Detail is null ? Name(session.Kind) : $"{Name(session.Kind)}, {session.Detail}";
         if (!session.CanManage)
         {
-            return new SessionCommand("\uE756", label, $"{detail}. Il nome ha caratteri che il Launcher non gestisce: aprila dal terminale.")
+            return new SessionCommand("\uE756", label, $"{detail}. Nome non supportato: aprila dal terminale.")
             {
                 CanExecute = () => false,
             };
@@ -495,9 +494,9 @@ public sealed class TerminalSessionView : ISessionView
         {
             Menu =
             [
-                new SessionCommand("\uE8A7", "Apri in una scheda", "Si aggancia alla sessione in una scheda collegata a questa",
+                new SessionCommand("\uE8A7", "Apri in una scheda", "Apre la sessione in una scheda collegata",
                     () => OpenLinked(session.Key, session.Name, RemoteSessions.Attach(session), RemoteSessions.Attach(session))),
-                new SessionCommand("\uE711", "Termina", "Chiude la sessione sul server, con i programmi che ci girano",
+                new SessionCommand("\uE711", "Termina", "Chiude la sessione e i suoi programmi sul server",
                     () => _ = KillAsync(session)),
             ],
         };
@@ -507,11 +506,11 @@ public sealed class TerminalSessionView : ISessionView
     {
         var suggested = Enumerable.Range(1, 99).Select(i => $"sessione-{i}").First(n => existing.All(s => s.Name != n));
         var name = TextPrompt.Ask(Window.GetWindow(_root), "Nuova sessione",
-            $"Nome della sessione {Name(kind)} sul server. Chiudendo la scheda la sessione resta attiva: si riapre da Sessioni.",
+            $"Nome della nuova sessione {Name(kind)}: resta attiva anche chiudendo la scheda.",
             suggested,
             n => !RemoteSessions.IsValidName(n)
                 ? $"Solo lettere, cifre, punto, trattino e trattino basso (al massimo {RemoteSessions.MaxNameLength})."
-                : existing.Any(s => s.Kind == kind && s.Name == n) ? "C'è già una sessione con questo nome: aprila dall'elenco." : null);
+                : existing.Any(s => s.Kind == kind && s.Name == n) ? "Esiste già: aprila dall'elenco." : null);
         if (name is null)
         {
             return;
@@ -596,7 +595,7 @@ public sealed class TerminalSessionView : ISessionView
         var owner = Window.GetWindow(_root);
         if (Connection is not { } connection
             || !Dialogs.Confirm(owner, $"Terminare la sessione {session.Name}?",
-                "La sessione si chiude sul server, con i programmi che ci girano, e chi la sta usando viene scollegato.",
+                "Si chiudono la sessione e i suoi programmi, anche per chi la sta usando.",
                 "Termina", kind: DialogKind.Warning, confirmIsDefault: false))
         {
             return;

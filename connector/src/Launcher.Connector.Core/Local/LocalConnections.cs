@@ -513,7 +513,7 @@ public static class LocalConnectionFile
         var warnings = new List<string>();
         var book = LocalConnectionBook.Normalize(new LocalConnectionBook(content.Folders ?? [], content.Connections ?? []), protectedPrefix, warnings);
         return content.Version > Version
-            ? new LocalLoadResult(book, warnings, ReadOnly: true, Problem: "Il file delle connessioni è di una versione più recente del Launcher: si possono usare ma non modificare. Aggiorna il Launcher.")
+            ? new LocalLoadResult(book, warnings, ReadOnly: true, Problem: "Il file delle connessioni è di una versione più recente: aggiorna il Launcher per modificarlo.")
             : new LocalLoadResult(book, warnings);
     }
 

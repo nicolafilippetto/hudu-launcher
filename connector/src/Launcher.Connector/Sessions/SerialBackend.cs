@@ -53,7 +53,7 @@ public sealed class SerialBackend(ConnectionInfo info) : ITerminalBackend
         {
             port.Dispose();
             throw new InvalidOperationException(
-                $"{options.Port} è già in uso da un altro programma (un altro terminale, PuTTY…): chiudilo e premi Riconnetti.");
+                $"{options.Port} è usata da un altro programma: chiudilo e premi Riconnetti.");
         }
         catch (Exception ex) when (ex is IOException or ArgumentException)
         {
@@ -93,7 +93,7 @@ public sealed class SerialBackend(ConnectionInfo info) : ITerminalBackend
 
         if (!_disposed)
         {
-            Closed?.Invoke($"Porta {port.PortName} chiusa: il cavo è stato scollegato? Ricollegalo e premi Riconnetti.");
+            Closed?.Invoke($"Porta {port.PortName} chiusa: ricollega il cavo e premi Riconnetti.");
         }
     }
 
@@ -113,7 +113,7 @@ public sealed class SerialBackend(ConnectionInfo info) : ITerminalBackend
         {
             // L'apparato non riceve (controllo di flusso): la porta resta aperta, si avvisa nel terminale.
             DataReceived?.Invoke(Encoding.UTF8.GetBytes(
-                "\r\n\u001b[33mL'apparato non accetta dati: controlla il controllo di flusso (di solito Nessuno).\u001b[0m\r\n"));
+                "\r\n\u001b[33mL'apparato non riceve: imposta il controllo di flusso su Nessuno.\u001b[0m\r\n"));
         }
     }
 
