@@ -267,10 +267,10 @@ public sealed class HuduClient(IHttpClientFactory httpFactory, SettingsService s
     /// della connessione. Hudu non filtra gli allegati per credenziale: l'elenco (solo metadati) si legge tutto e
     /// resta in memoria per due minuti. Un file che non sembra una chiave privata si scarta.
     /// </summary>
-    public async Task<IReadOnlyList<HuduSshKey>> GetCredentialKeysAsync(int passwordId, CancellationToken ct)
+    public async Task<IReadOnlyList<HuduSshKey>> GetCredentialKeysAsync(int credentialId, CancellationToken ct)
     {
         var candidates = (await GetUploadsAsync(ct))
-            .Where(u => u.UploadableId == passwordId && IsPasswordUpload(u.UploadableType) && LooksLikeKeyFile(u.Name) && u.Size is null or (> 0 and <= MaxSshKeyBytes))
+            .Where(u => u.UploadableId == credentialId && IsPasswordUpload(u.UploadableType) && LooksLikeKeyFile(u.Name) && u.Size is null or (> 0 and <= MaxSshKeyBytes))
             .OrderBy(u => u.Name, StringComparer.OrdinalIgnoreCase)
             .Take(MaxSshKeys)
             .ToList();
@@ -283,7 +283,7 @@ public sealed class HuduClient(IHttpClientFactory httpFactory, SettingsService s
             }
             else
             {
-                logger.LogWarning("Allegato {UploadId} della credenziale {CredentialId} scartato: non è una chiave privata SSH leggibile", upload.Id, passwordId);
+                logger.LogWarning("Allegato {UploadId} della credenziale {CredentialId} scartato: non è una chiave privata SSH leggibile", upload.Id, credentialId);
             }
         }
 
