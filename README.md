@@ -74,6 +74,9 @@ Ogni connessione, e ogni credenziale consegnata, finisce nel registro accessi de
   Dal menu **⋯** del pannello si esportano tutte le connessioni (o una cartella dal tasto destro) e si
   importano: senza password il file è leggibile; con le password è cifrato per intero con una frase
   scelta al momento. L'importazione finisce in una cartella nuova, senza toccare quelle che ci sono.
+  Chi arriva da Royal TS può convertire le sue esportazioni CSV (connessioni RDP, terminale e
+  credenziali, password comprese) con [`tools/Convert-RoyalTsCsv.ps1`](tools/Convert-RoyalTsCsv.ps1):
+  lo script crea un file cifrato con una frase, da importare dal menu **⋯**.
 - **Console seriale (COM)** per switch, router, firewall e UPS: la porta si sceglie da sola, senza
   cercarla in Gestione dispositivi. Il Launcher preferisce il cavo console o l'adattatore USB-seriale
   usato l'ultima volta (riconosciuto anche se Windows gli cambia numero), scarta porte che non sono
@@ -189,6 +192,7 @@ La guida completa (chiavi API, reverse proxy, firewall, distribuzione con Intune
 | [`server/`](server) | Portale web e API (ASP.NET Core 11, SQLite), Dockerfile, `docker-compose.yml`, test |
 | [`connector/`](connector) | Launcher per Windows (WPF .NET 11), installer Velopack, test |
 | [`docs/`](docs) | Installazione, Microsoft 365 (Entra ID), architettura, sicurezza |
+| [`tools/`](tools) | Script di supporto (conversione delle esportazioni di Royal TS) |
 
 ## Sviluppo
 
