@@ -204,7 +204,7 @@ public partial class MainWindow : Window, ITabHost
     private bool Idle => !IsVisible && Tabs.Items.Count == 0 && _workflow.Offline.Items.Count == 0;
 
     private void UpdateStatus() =>
-        StatusText.Text = $"Versione {ConnectorSettings.Version} · Portale: {ConnectorSettings.PortalUrl ?? "non configurato (Impostazioni in basso a destra)"}";
+        StatusText.Text = $"Versione {ConnectorSettings.Version} · Portale: {ConnectorSettings.PortalUrl ?? "da impostare (ingranaggio in basso a destra)"}";
 
     private void OnOpenSettings(object sender, RoutedEventArgs e)
     {
@@ -399,8 +399,7 @@ public partial class MainWindow : Window, ITabHost
             if (required && IsVisible)
             {
                 Dialogs.Show(this, "Il Launcher va aggiornato",
-                    "Il portale richiede una versione più recente, ma l'aggiornamento automatico non è riuscito. " +
-                    "Scarica il Launcher dal portale (pulsante Portale in basso a destra) e installalo.", DialogKind.Warning, ex.Message);
+                    "Aggiornamento non riuscito: scarica il Launcher dal portale e installalo.", DialogKind.Warning, ex.Message);
             }
 
             return;
@@ -426,11 +425,11 @@ public partial class MainWindow : Window, ITabHost
 
         _updateOffered = true;
         var text = required
-            ? $"Il portale accetta solo Launcher aggiornati: installa la versione {version} (questa è la {ConnectorSettings.Version}) per continuare a collegarti."
-            : $"È disponibile la versione {version} del Launcher (questa è la {ConnectorSettings.Version}), distribuita dal portale.";
+            ? $"Per continuare a collegarti serve la versione {version} (questa è la {ConnectorSettings.Version})."
+            : $"È disponibile la versione {version} (questa è la {ConnectorSettings.Version}).";
         text += Tabs.Items.Count > 0
-            ? "\n\nCi sono connessioni aperte: l'aggiornamento si scarica adesso e si installa alla chiusura del Launcher."
-            : "\n\nIl Launcher si chiude, si aggiorna e si riapre in pochi secondi.";
+            ? "\n\nSi installerà quando chiudi il Launcher, senza interrompere le connessioni."
+            : "\n\nIl Launcher si riapre da solo in pochi secondi.";
         if (Dialogs.Confirm(this, required ? "Aggiornamento necessario" : "Aggiornamento disponibile", text, "Aggiorna ora", "Più tardi",
                 required ? DialogKind.Warning : DialogKind.Info))
         {
@@ -494,7 +493,7 @@ public partial class MainWindow : Window, ITabHost
 
             if (Tabs.Items.Count == 0)
             {
-                SetStatus("Installazione dell'aggiornamento: il Launcher si riapre da solo tra pochi secondi…");
+                SetStatus("Aggiornamento in corso: il Launcher si riapre tra pochi secondi…");
                 if (_updater.PrepareRestart())
                 {
                     // Chiusura normale: l'updater attende l'uscita, installa e riapre il Launcher.
@@ -506,7 +505,7 @@ public partial class MainWindow : Window, ITabHost
 
             UpdateButtonText.Text = "Si aggiorna alla chiusura";
             UpdateStatus();
-            Dialogs.Show(this, "Aggiornamento pronto", "Si installerà alla chiusura del Launcher, senza interrompere le connessioni aperte.");
+            Dialogs.Show(this, "Aggiornamento pronto", "Si installerà quando chiudi il Launcher.");
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
@@ -561,8 +560,8 @@ public partial class MainWindow : Window, ITabHost
             {
                 Dialogs.Show(this, "Credenziali personali sincronizzate",
                     $"{outcome.Count} credenziali in questo PC."
-                    + (outcome.Removed > 0 ? $"\n{outcome.Removed} cancellate perché eliminate dal portale." : "")
-                    + (outcome.RestoredSettings > 0 ? $"\n{outcome.RestoredSettings} preferenze del Launcher ripristinate dalla copia nella cassaforte." : ""));
+                    + (outcome.Removed > 0 ? $"\n{outcome.Removed} tolte perché eliminate dal portale." : "")
+                    + (outcome.RestoredSettings > 0 ? $"\n{outcome.RestoredSettings} preferenze ripristinate." : ""));
             }
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
@@ -586,8 +585,7 @@ public partial class MainWindow : Window, ITabHost
             if (await _workflow.SavePersonalAsync(request, this, Handle, ConfirmPortal, CancellationToken.None) is { } name)
             {
                 Dialogs.Show(this, "Credenziale personale salvata",
-                    $"\"{name}\" è salvata in questo PC, cifrata. Le connessioni che la usano la inseriscono da sole.\n\n" +
-                    "Per cambiarla o eliminarla usa la pagina Credenziali del portale.");
+                    $"\"{name}\" è salvata cifrata su questo PC; per cambiarla usa il portale.");
             }
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
@@ -620,9 +618,9 @@ public partial class MainWindow : Window, ITabHost
     private void OnPersonalClick(object sender, RoutedEventArgs e)
     {
         var (count, lastSync) = ConnectorSettings.PersonalStatus;
-        var message = $"{count} credenziali personali salvate in questo PC, cifrate nei Documenti (Hudu Launcher).\n" +
+        var message = $"{count} credenziali personali salvate cifrate su questo PC.\n" +
                       $"Ultima sincronizzazione con il portale: {(lastSync is { } at ? at.ToLocalTime().ToString("dd/MM/yyyy HH:mm", System.Globalization.CultureInfo.CurrentCulture) : "mai")}.\n\n" +
-                      "Si gestiscono dal portale, nella pagina Credenziali: da lì si aggiungono, si cambiano, si eliminano e si forza la sincronizzazione.";
+                      "Si gestiscono dalla pagina Credenziali del portale.";
         if (Dialogs.Confirm(this, "Credenziali personali", message, "Apri nel portale", "Chiudi", DialogKind.Info)
             && PortalClient.TryNormalizePortalUrl(ConnectorSettings.PortalUrl) is { } portal)
         {
@@ -639,8 +637,7 @@ public partial class MainWindow : Window, ITabHost
         {
             var (count, expiresAt) = await _workflow.PrepareOfflineAsync(request, Handle, ConfirmPortal, CancellationToken.None);
             Dialogs.Show(this, $"{count} connessioni pronte offline fino alle {expiresAt.ToLocalTime():HH:mm}",
-                "Le trovi in \"Pronte offline\" (in basso a destra o nella schermata iniziale) e si aprono in diretta anche senza internet.\n\n" +
-                "Non chiudere il Launcher: chiudendolo o spegnendo il PC la cache viene cancellata.");
+                "Le trovi in \"Pronte offline\", in basso a destra; chiudendo il Launcher si cancellano.");
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
@@ -712,7 +709,7 @@ public partial class MainWindow : Window, ITabHost
         if (_workflow.Offline.Remaining <= TimeSpan.Zero)
         {
             _workflow.Offline.ExpireIfNeeded();
-            Dialogs.Show(this, "Cache offline scaduta", "Le connessioni preparate non valgono più: preparale di nuovo dal portale.");
+            Dialogs.Show(this, "Cache offline scaduta", "Le connessioni offline sono scadute: preparale di nuovo dal portale.");
             return;
         }
 
@@ -725,12 +722,10 @@ public partial class MainWindow : Window, ITabHost
     {
         var address = portal.GetLeftPart(UriPartial.Authority);
         var secure = portal.Scheme == Uri.UriSchemeHttps;
-        var text = "Il Launcher non ha ancora un portale configurato. Conferma solo se è l'indirizzo che hai aperto nel browser; " +
-                   "si può cambiare in Impostazioni.";
+        var text = "Conferma solo se è l'indirizzo che hai aperto nel browser.";
         if (!secure)
         {
-            text += "\n\nAttenzione: l'indirizzo non è https. Va bene solo per prova sulla rete interna: " +
-                    "le credenziali viaggiano in chiaro e l'accesso con Microsoft 365 non sarà disponibile.";
+            text += "\n\nAttenzione: senza https le credenziali viaggiano in chiaro; usalo solo per prova.";
         }
 
         if (!Dialogs.Confirm(this, "Usare questo portale?", text, "Usa questo portale", "Annulla",
@@ -777,10 +772,10 @@ public partial class MainWindow : Window, ITabHost
         var linked = Tabs.Items.OfType<SessionTab>().Where(t => t.LinkedTo == tab).ToList();
         var sessions = linked.Any(t => t.Session is TerminalSessionView);
         if (askLinked && linked.Count > 0 && !Dialogs.Confirm(this, $"Chiudere anche le schede collegate a {tab.DisplayName}?",
-            (linked.Count == 1 ? "1 scheda collegata dipende" : $"{linked.Count} schede collegate dipendono") +
-            " da questa e si chiudono con lei." +
-            (sessions ? " Le sessioni tmux e screen restano attive sul server: si riaprono da Sessioni." : "") +
-            (linked.Any(t => t.Session is FileSessionView) ? " Un trasferimento di file in corso si interrompe." : ""),
+            (linked.Count == 1 ? "1 scheda collegata si chiude" : $"{linked.Count} schede collegate si chiudono") +
+            " insieme a questa." +
+            (sessions ? " Le sessioni tmux e screen restano attive sul server." : "") +
+            (linked.Any(t => t.Session is FileSessionView) ? " I trasferimenti in corso si interrompono." : ""),
             "Chiudi tutte"))
         {
             return;
@@ -863,7 +858,7 @@ public partial class MainWindow : Window, ITabHost
         }
         else
         {
-            Dialogs.Show(this, "Portale non configurato", "Imposta l'indirizzo del portale in Impostazioni (ingranaggio in basso a destra).");
+            Dialogs.Show(this, "Portale non configurato", "Indica l'indirizzo del portale nelle Impostazioni (ingranaggio in basso a destra).");
         }
     }
 
@@ -906,7 +901,7 @@ public partial class MainWindow : Window, ITabHost
         if (!ConnectorSettings.TrayHintShown)
         {
             ConnectorSettings.TrayHintShown = true;
-            _tray?.Notify("Il Launcher resta pronto", "Continua a lavorare in background. Per riaprirlo usa l'icona qui o un link del portale; per uscire, Esci dal menu dell'icona.");
+            _tray?.Notify("Il Launcher resta pronto", "Resta attivo qui: per chiuderlo usa Esci dal menu dell'icona.");
         }
 
         // Un aggiornamento in attesa si installa adesso che non disturba.

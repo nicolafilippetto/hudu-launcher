@@ -183,11 +183,11 @@ public sealed class FileSessionView : ISessionView
     [
         new("File",
         [
-            new SessionCommand("\uE898", "Carica", "Copia sul server, nella cartella aperta a destra, i file scelti a sinistra (o trascinali)", () => _ = UploadAsync([.. _local.Selected.Select(e => e.Path)], _remote.CurrentPath))
+            new SessionCommand("\uE898", "Carica", "Copia sul server i file scelti a sinistra (o trascinali)", () => _ = UploadAsync([.. _local.Selected.Select(e => e.Path)], _remote.CurrentPath))
             {
                 CanExecute = () => Idle && _local.Selected.Count > 0 && _local.CurrentPath.Length > 0,
             },
-            new SessionCommand("\uE896", "Scarica", "Copia sul PC, nella cartella aperta a sinistra, i file scelti a destra (o trascinali)", () => _ = DownloadSelectedAsync())
+            new SessionCommand("\uE896", "Scarica", "Copia sul PC i file scelti a destra (o trascinali)", () => _ = DownloadSelectedAsync())
             {
                 CanExecute = () => Idle && _local.CurrentPath.Length > 0 && (_remote.Selected.Count > 0 || _files?.CanList == false),
             },
@@ -195,11 +195,11 @@ public sealed class FileSessionView : ISessionView
             {
                 CanExecute = () => Idle && (_active == _remote ? _files?.CanList == true : _local.CurrentPath.Length > 0),
             },
-            new SessionCommand("\uE8AC", "Rinomina", "Rinomina l'elemento scelto nel pannello attivo (F2)", () => _ = RenameAsync())
+            new SessionCommand("\uE8AC", "Rinomina", "Rinomina (F2)", () => _ = RenameAsync())
             {
                 CanExecute = () => Idle && _active.Selected.Count == 1,
             },
-            new SessionCommand("\uE74D", "Elimina", "Elimina gli elementi scelti nel pannello attivo, cartelle comprese (Canc)", () => _ = DeleteAsync())
+            new SessionCommand("\uE74D", "Elimina", "Elimina (Canc)", () => _ = DeleteAsync())
             {
                 CanExecute = () => Idle && _active.Selected.Count > 0,
             },
@@ -210,7 +210,7 @@ public sealed class FileSessionView : ISessionView
         ]),
         new("Server",
         [
-            new SessionCommand("\uE7EF", "Amministratore", "Opera sul server con sudo, per le cartelle di sistema: usa la password dell'accesso", ToggleElevated)
+            new SessionCommand("\uE7EF", "Amministratore", "Usa sudo per le cartelle di sistema", ToggleElevated)
             {
                 CanExecute = () => Idle && _files?.CanElevate == true,
                 IsChecked = () => _files?.Elevated == true,
@@ -262,7 +262,7 @@ public sealed class FileSessionView : ISessionView
             else
             {
                 _remote.ShowPathOnly(_files.HomeDirectory,
-                    "Il server non permette di elencare i file: scrivi il percorso della cartella e usa Carica, o Scarica con il percorso del file.");
+                    "Il server non mostra l'elenco dei file: scrivi il percorso a mano.");
             }
         }
         catch (OperationCanceledException)
@@ -430,7 +430,7 @@ public sealed class FileSessionView : ISessionView
         files.Elevated = !files.Elevated;
         if (files.Elevated)
         {
-            ShowNotice("Modalità amministratore: le operazioni sul server passano da sudo. Attenzione ai file di sistema.");
+            ShowNotice("Modalità amministratore (sudo): attenzione ai file di sistema.");
         }
         else
         {
@@ -637,8 +637,8 @@ public sealed class FileSessionView : ISessionView
         var what = entries.Count == 1 ? entries[0].Name : $"{entries.Count} elementi";
         var where = pane == _remote ? "dal server" : "dal PC (senza passare dal Cestino)";
         if (!Dialogs.Confirm(Owner, $"Eliminare {what}?",
-            $"Si eliminano definitivamente {where}, cartelle comprese con tutto il contenuto." +
-            (pane == _remote && _files?.Elevated == true ? " La modalità amministratore è attiva: si elimina con sudo." : ""),
+            $"Si eliminano per sempre {where}, con tutto il contenuto." +
+            (pane == _remote && _files?.Elevated == true ? " Con sudo." : ""),
             "Elimina", kind: DialogKind.Warning, confirmIsDefault: false))
         {
             return Task.CompletedTask;

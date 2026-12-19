@@ -233,7 +233,7 @@ public sealed partial class ConnectionWorkflow(RustDeskTunnels tunnels, EntraAut
 
         if (!portal.IsSecure)
         {
-            throw new PortalException("L'accesso con Microsoft 365 richiede il portale in https. In prova su http funzionano solo le connessioni degli admin locali.");
+            throw new PortalException("L'accesso con Microsoft 365 richiede il portale in https.");
         }
 
         // Prima di tutto si "prenota" il biglietto: il portale gli concede il tempo dell'accesso 365,
@@ -360,7 +360,7 @@ public sealed partial class ConnectionWorkflow(RustDeskTunnels tunnels, EntraAut
             {
                 throw new PortalException(
                     $"Il link arriva da {request.Portal.GetLeftPart(UriPartial.Authority)}, ma il Launcher usa {portal.GetLeftPart(UriPartial.Authority)}. " +
-                    "Se il portale è cambiato, aggiorna l'indirizzo in Impostazioni (ingranaggio in basso a destra).");
+                    "Se il portale è cambiato, aggiornalo nelle Impostazioni.");
             }
 
             return portal;
@@ -368,12 +368,12 @@ public sealed partial class ConnectionWorkflow(RustDeskTunnels tunnels, EntraAut
 
         if (request.Portal is null)
         {
-            throw new PortalException("Indirizzo del portale non configurato: impostalo in Impostazioni (ingranaggio in basso a destra).");
+            throw new PortalException("Indica l'indirizzo del portale nelle Impostazioni (ingranaggio in basso a destra).");
         }
 
         if (!confirmPortal(request.Portal))
         {
-            throw new PortalException("Indirizzo del portale non confermato: connessione annullata.");
+            throw new PortalException("Portale non confermato: connessione annullata.");
         }
 
         ConnectorSettings.SavePortalUrl(request.Portal.GetLeftPart(UriPartial.Authority));

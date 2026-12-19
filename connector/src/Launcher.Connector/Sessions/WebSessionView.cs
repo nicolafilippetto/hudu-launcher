@@ -31,10 +31,7 @@ public sealed class WebSessionView : ISessionView
             Text = endpoint.Direct
                 ? $"Aperta nel browser all'indirizzo {_url} (connessione diretta).\n\nUtente e password: da Hudu."
                 : $"Aperta nel browser all'indirizzo {_url}\n(tunnel verso {info.Target.Host}:{info.Target.Port} {info.Route}).\n\n" +
-                  "Il browser avviserà che il certificato non corrisponde: è normale, perché ci si collega a 127.0.0.1.\n" +
-                  "Gli apparati che controllano il nome (iDRAC) o vogliono l'FQDN (vCenter) funzionano solo nella scheda del Launcher " +
-                  "(Opzioni pagine web dell'asset nel portale).\n" +
-                  "Il tunnel resta attivo finché questa scheda è aperta. Utente e password: da Hudu.",
+                  "L'avviso sul certificato è normale, perché la pagina passa da 127.0.0.1; il tunnel resta attivo finché la scheda è aperta.",
             TextWrapping = TextWrapping.Wrap,
             TextAlignment = TextAlignment.Center,
             Opacity = 0.75,
@@ -49,7 +46,7 @@ public sealed class WebSessionView : ISessionView
             new("Browser",
             [
                 new SessionCommand("\uE774", "Apri di nuovo", "Riapre l'interfaccia web nel browser predefinito", OpenBrowser),
-                new SessionCommand("\uE8C8", "Copia indirizzo", $"Copia {_url} negli appunti, per aprirlo in un altro browser", () => ClipboardHelper.Copy(_url.ToString())),
+                new SessionCommand("\uE8C8", "Copia indirizzo", $"Copia {_url} negli appunti", () => ClipboardHelper.Copy(_url.ToString())),
             ]),
         ];
     }

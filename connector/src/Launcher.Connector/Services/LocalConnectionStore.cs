@@ -75,7 +75,7 @@ public sealed class LocalConnectionStore(string path, LocalSecrets secrets)
         if (LocalConnectionFile.TryRead(path, secrets.Prefixes, out var fingerprint) is not { } result)
         {
             Log.Warn("Connessioni locali cambiate da fuori ma non ancora leggibili: si riprova più tardi");
-            return "Il file delle connessioni è appena cambiato (forse da un altro PC) e non si legge ancora: riprova tra poco.";
+            return "Il file delle connessioni sta cambiando: riprova tra poco.";
         }
 
         Apply(result, fingerprint);
@@ -144,7 +144,7 @@ public sealed class LocalConnectionStore(string path, LocalSecrets secrets)
         {
             if (LocalConnectionFile.TryRead(path, secrets.Prefixes, out var fingerprint) is not { } result)
             {
-                throw new InvalidOperationException("Il file delle connessioni è appena cambiato (forse da un altro PC) e non si legge ancora: riprova tra poco.");
+                throw new InvalidOperationException("Il file delle connessioni sta cambiando: riprova tra poco.");
             }
 
             Log.Info("Connessioni locali cambiate da fuori: rilette prima di salvare");

@@ -21,9 +21,12 @@ public sealed class LocalSecrets(ISecretProtector windows, ConnectionWorkflow wo
     public static bool UsePortal => ConnectorSettings.LocalPasswordsPortal && ConnectionWorkflow.ConfiguredPortal is not null;
 
     /// <summary>Testo per la casella "Ricorda la password".</summary>
-    public static string SaveLabel => UsePortal
-        ? "Ricorda la password (cifrata con la chiave del portale: vale su tutti i tuoi PC)"
-        : "Ricorda la password su questo PC (cifrata con Windows)";
+    public static string SaveLabel => "Ricorda la password";
+
+    /// <summary>Una frase sotto la casella: dove vale la password salvata.</summary>
+    public static string SaveHint => UsePortal
+        ? "Cifrata con il tuo accesso al portale: vale su tutti i tuoi PC."
+        : "Cifrata con Windows: vale solo per te, su questo PC.";
 
     public static bool IsPortal(string? stored) => stored?.StartsWith(PortalSecretCipher.Prefix, StringComparison.Ordinal) == true;
 
@@ -124,8 +127,7 @@ public sealed class LocalSecrets(ISecretProtector windows, ConnectionWorkflow wo
         }
 
         string? problem = unreadable.Count > 0
-            ? "La password salvata viene da un altro PC (o da un altro utente di Windows) e qui non si legge. Scrivila in Modifica: " +
-              "si aggiunge per questo PC e resta valida anche sull'altro."
+            ? "La password salvata è di un altro PC: riscrivila in Modifica per usarla anche qui."
             : null;
         if (portal.Count > 0)
         {
@@ -142,7 +144,7 @@ public sealed class LocalSecrets(ISecretProtector windows, ConnectionWorkflow wo
                     else
                     {
                         unreadable.Add(id);
-                        problem ??= "Una password salvata con la chiave del portale non si apre (salvata con un altro utente o un altro portale).";
+                        problem ??= "Una password salvata con il portale non si apre: è di un altro utente o di un altro portale.";
                     }
                 }
             }

@@ -92,7 +92,7 @@ public static class PersonalCredentialDialog
         panel.Children.Add(new TextBlock
         {
             Text = (info.Companies.Count > 0 ? "Clienti: " + string.Join(", ", info.Companies) + "\n" : "")
-                   + "Restano solo su questo PC, nel file cifrato nei Documenti: il portale conosce soltanto il nome utente.",
+                   + "Restano cifrate solo su questo PC: il portale conosce solo il nome utente.",
             Opacity = 0.7,
             TextWrapping = TextWrapping.Wrap,
             Margin = new Thickness(0, 4, 0, 14),

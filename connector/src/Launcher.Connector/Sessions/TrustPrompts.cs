@@ -22,12 +22,10 @@ public static class TrustPrompts
 
         var accepted = Application.Current.Dispatcher.Invoke(() => status == HostKeyStatus.Unknown
             ? Dialogs.Confirm(null, $"Prima connessione SSH a {info.Name}",
-                "Il server presenta questa chiave. Se la accetti viene ricordata e alle prossime connessioni " +
-                "il Launcher avvisa se dovesse cambiare.",
+                "Se accetti la chiave, il Launcher la ricorda e ti avvisa se cambia.",
                 "Accetta e ricorda", "Annulla", DialogKind.Question, "SHA256:" + fingerprint)
             : Dialogs.Confirm(null, $"La chiave SSH di {info.Name} è cambiata",
-                "Può essere una reinstallazione del server, ma anche un tentativo di intercettazione. " +
-                "Continua solo se il cambio è noto (chiedi a chi gestisce il server).",
+                "Può essere un server reinstallato o un tentativo di intercettazione: continua solo se il cambio è noto.",
                 "Accetta la nuova chiave", "Annulla", DialogKind.Security, "Nuova impronta: SHA256:" + fingerprint, confirmIsDefault: false));
         if (accepted)
         {
@@ -53,12 +51,10 @@ public static class TrustPrompts
 
         var accepted = Application.Current.Dispatcher.Invoke(() => status == HostKeyStatus.Unknown
             ? Dialogs.Confirm(null, $"Certificato FTPS di {info.Name}",
-                $"Il certificato del dispositivo {problem}. Sugli apparati è normale: se lo accetti viene ricordato " +
-                "e alle prossime connessioni il Launcher avvisa se dovesse cambiare.",
+                $"Il certificato del dispositivo {problem}: se lo accetti, il Launcher lo ricorda e ti avvisa se cambia.",
                 "Accetta e ricorda", "Annulla", DialogKind.Question, "SHA256:" + fingerprint)
             : Dialogs.Confirm(null, $"Il certificato FTPS di {info.Name} è cambiato",
-                "Può essere un certificato rinnovato, ma anche un tentativo di intercettazione. " +
-                "Continua solo se il cambio è noto.",
+                "Può essere un certificato rinnovato o un tentativo di intercettazione: continua solo se il cambio è noto.",
                 "Accetta il nuovo certificato", "Annulla", DialogKind.Security, "Nuova impronta: SHA256:" + fingerprint, confirmIsDefault: false));
         if (accepted)
         {
@@ -72,8 +68,6 @@ public static class TrustPrompts
     /// <summary>FTP senza cifratura: si chiede prima di mandare utente e password.</summary>
     public static bool PlainFtp(ConnectionInfo info, string problem) =>
         Application.Current.Dispatcher.Invoke(() => Dialogs.Confirm(null, $"FTP in chiaro verso {info.Name}",
-            problem + " Collegandosi così, utente, password e file viaggiano in chiaro: chiunque sia sulla stessa " +
-            "rete può leggerli. Va bene su una rete fidata, per un apparato che non ha alternative; se il dispositivo " +
-            "ha SSH, meglio SFTP o SCP.",
+            problem + " Utente, password e file viaggerebbero in chiaro: fallo solo su una rete fidata.",
             "Collegati in chiaro", "Annulla", DialogKind.Security, confirmIsDefault: false));
 }

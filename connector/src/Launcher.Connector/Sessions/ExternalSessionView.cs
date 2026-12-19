@@ -53,13 +53,13 @@ public sealed class ExternalSessionView : ISessionView
         if (info.Protocol == ConnectionProtocol.Winbox && Winbox.Locate(owner) is null)
         {
             throw new InvalidOperationException(
-                "WinBox non indicato: scegli winbox.exe nelle impostazioni del Launcher (ingranaggio in basso a destra) e riprova.");
+                "Indica winbox.exe nelle Impostazioni (ingranaggio in basso a destra) e riprova.");
         }
 
         if (info.Protocol == ConnectionProtocol.Oracle && OracleTnsNames.WritableFile(owner) is null)
         {
             throw new InvalidOperationException(
-                "Connessione Oracle annullata: serve un tnsnames.ora modificabile (impostazioni del Launcher, ingranaggio in basso a destra).");
+                "Connessione Oracle annullata: indica un tnsnames.ora modificabile nelle Impostazioni.");
         }
     }
 
@@ -78,7 +78,7 @@ public sealed class ExternalSessionView : ISessionView
 
     private string Route => _endpoint.Direct
         ? "Connessione diretta: il PC raggiunge già il dispositivo."
-        : $"Tunnel verso {_info.Target.Host}:{_info.Target.Port} {_info.Route}: resta attivo finché questa scheda è aperta.";
+        : $"Tunnel verso {_info.Target.Host}:{_info.Target.Port} {_info.Route}, attivo finché la scheda è aperta.";
 
     public Task StartAsync()
     {
@@ -92,8 +92,7 @@ public sealed class ExternalSessionView : ISessionView
                 break;
             default:
                 _status = "Tunnel aperto";
-                _text.Text = $"Aperta la connessione verso {_info.Target.Host}:{_info.Target.Port}.\n\n" +
-                             $"Apri il programma che ti serve e fallo puntare all'indirizzo {_endpoint.Host}, porta {_endpoint.Port}.\n\n{Route}";
+                _text.Text = $"Collega il tuo programma a {_endpoint.Host}, porta {_endpoint.Port}.\n\n{Route}";
                 _buttons.Children.Add(Button("Copia indirizzo e porta", () => ClipboardHelper.Copy(Address)));
                 break;
         }
@@ -106,11 +105,11 @@ public sealed class ExternalSessionView : ISessionView
     {
         var owner = Window.GetWindow(_root) ?? Application.Current.MainWindow;
         var exe = Winbox.Locate(owner) ?? throw new InvalidOperationException(
-            "WinBox non indicato: scegli winbox.exe nelle impostazioni del Launcher (ingranaggio in basso a destra) e riprova.");
+            "Indica winbox.exe nelle Impostazioni (ingranaggio in basso a destra) e riprova.");
         Winbox.Start(exe, _endpoint, _info.Credential);
         _status = "WinBox aperto";
         var user = _info.Credential?.Username is { } username ? $"Utente {username} (credenziale di Hudu)." : "Nessuna credenziale in Hudu: inseriscila in WinBox.";
-        _text.Text = $"WinBox aperto verso {Address}. {user}\n\n{Route}\n\nSe chiudi WinBox puoi riaprirlo da qui.";
+        _text.Text = $"WinBox aperto verso {Address}. {user}\n\n{Route}";
         _buttons.Children.Add(Button("Apri di nuovo WinBox", ReopenWinbox));
         _buttons.Children.Add(Button("Copia indirizzo", () => ClipboardHelper.Copy(Address)));
     }
@@ -132,10 +131,9 @@ public sealed class ExternalSessionView : ISessionView
         _status = $"Pronta: {alias}";
         _title.Text = $"Database {database.Name} di {_info.Name}";
         var user = database.Username is { } username
-            ? $"Utente: {username}" + (database.CredentialName is { } name ? $" (credenziale \"{name}\" in Hudu, dove trovi anche la password)." : ".")
+            ? $"Utente: {username}" + (database.CredentialName is { } name ? $" (password nella credenziale \"{name}\" in Hudu)." : ".")
             : "Utente e password: da Hudu.";
-        _text.Text = $"Apri il tuo programma per il database (SQL Developer, DBeaver, Toad…) e scegli la connessione {alias}.\n\n" +
-                     $"{user}\n\n{Route}\n\nLa voce {alias} è in {file} e sparisce quando chiudi questa scheda.";
+        _text.Text = $"Nel tuo programma per il database scegli la connessione {alias}.\n\n{user}\n\n{Route}";
         _buttons.Children.Add(Button($"Copia \"{alias}\"", () => ClipboardHelper.Copy(alias)));
         _buttons.Children.Add(Button("Copia indirizzo e porta", () => ClipboardHelper.Copy(Address)));
         Commands = BuildCommands();

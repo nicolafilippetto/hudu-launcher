@@ -79,7 +79,7 @@ public sealed class BrowserSessionView : ISessionView
                 {
                     CanExecute = () => Core is not null && !_filling,
                 }
-                : new SessionCommand("\uE8D7", "Accesso", "Scegli la credenziale di Hudu con cui compilare l'accesso")
+                : new SessionCommand("\uE8D7", "Accesso", "Compila l'accesso con una credenziale di Hudu")
                 {
                     CanExecute = () => Core is not null && !_filling,
                     Menu = [.. _candidates.Select(c => new SessionCommand("\uE77B", c.Label, "Compila utente e password nella pagina", () => _ = FillLoginAsync(c)))],
@@ -102,8 +102,8 @@ public sealed class BrowserSessionView : ISessionView
         ]),
         new("Visualizzazione",
         [
-            new SessionCommand("", "Riduci", "Rimpicciolisce la pagina (anche Ctrl+rotellina)", () => Zoom(-0.1)) { CanExecute = () => Core is not null },
-            new SessionCommand("", "Ingrandisci", "Ingrandisce la pagina (anche Ctrl+rotellina)", () => Zoom(0.1)) { CanExecute = () => Core is not null },
+            new SessionCommand("", "Riduci", "Rimpicciolisce la pagina (Ctrl+rotellina)", () => Zoom(-0.1)) { CanExecute = () => Core is not null },
+            new SessionCommand("", "Ingrandisci", "Ingrandisce la pagina (Ctrl+rotellina)", () => Zoom(0.1)) { CanExecute = () => Core is not null },
             new SessionCommand("", "Zoom 100%", "Dimensione normale", () => _web.ZoomFactor = 1) { CanExecute = () => Core is not null },
         ]),
         new("Pagina",
@@ -115,7 +115,7 @@ public sealed class BrowserSessionView : ISessionView
 
     private string ExternalToolTip() => _endpoint.Direct
         ? "Apre la pagina nel browser predefinito"
-        : "Apre la pagina nel browser predefinito tramite la porta locale del tunnel (alcuni apparati, come iDRAC e vCenter, lì non funzionano)";
+        : "Apre la pagina nel browser predefinito";
 
     public async Task StartAsync()
     {
@@ -468,11 +468,10 @@ public sealed class BrowserSessionView : ISessionView
         var detail = $"{subject}\nSHA256 {fingerprint}";
         var accepted = status == HostKeyStatus.Unknown
             ? Dialogs.Confirm(owner, $"Certificato non verificabile per {host}",
-                $"Il certificato della pagina di {_info.Name} non è valido ({Describe(error)}), come capita spesso con gli apparati " +
-                "che usano un certificato autofirmato. Se lo accetti viene ricordato e il Launcher avvisa se dovesse cambiare.",
+                $"Il certificato di {_info.Name} non è valido ({Describe(error)}): se lo accetti, il Launcher lo ricorda e ti avvisa se cambia.",
                 "Accetta e ricorda", "Annulla", DialogKind.Question, detail)
             : Dialogs.Confirm(owner, $"Il certificato di {host} è cambiato",
-                "Può essere un rinnovo del certificato, ma anche un tentativo di intercettazione. Continua solo se il cambio è noto.",
+                "Può essere un certificato rinnovato o un tentativo di intercettazione: continua solo se il cambio è noto.",
                 "Accetta il nuovo certificato", "Annulla", DialogKind.Security, detail, confirmIsDefault: false);
         if (accepted)
         {
