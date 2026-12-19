@@ -205,7 +205,7 @@ jobs:
             connector/releases/releases.*.json.sig
             connector/releases/releases.*.json.mldsa.sig
           if-no-files-found: error
-          retention-days: 30
+          retention-days: ${{ github.actor == 'dependabot[bot]' && 1 || github.ref_type == 'tag' && 3 || 7 }}
     outputs:
       version: ${{ steps.version.outputs.version }}
 
