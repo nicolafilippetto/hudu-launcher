@@ -41,13 +41,14 @@ public sealed class SshKeyTests
     [Fact]
     public void Encrypted_keys_need_the_right_passphrase()
     {
-        using var ec = ECDsa.Create(ECCurve.NamedCurves.nistP256);
-        var pem = ec.ExportEncryptedPkcs8PrivateKeyPem("passphrase-giusta",
+        // RSA: la struttura PKCS#8 è la stessa su Windows e Linux (per ECDSA .NET la scrive diversa a seconda del sistema).
+        using var rsa = RSA.Create(2048);
+        var pem = rsa.ExportEncryptedPkcs8PrivateKeyPem("passphrase-giusta",
             new PbeParameters(PbeEncryptionAlgorithm.Aes256Cbc, HashAlgorithmName.SHA256, 10_000));
 
         Assert.Contains("protetta", Assert.Throws<SshKeyException>(() => SshKeys.Inspect(new SshKeyMaterial(pem, null))).Message, StringComparison.Ordinal);
         Assert.Throws<SshKeyException>(() => SshKeys.Inspect(new SshKeyMaterial(pem, "sbagliata")));
-        Assert.Equal("ECDSA", SshKeys.Inspect(new SshKeyMaterial(pem, "passphrase-giusta")).Type);
+        Assert.Equal("RSA 2048", SshKeys.Inspect(new SshKeyMaterial(pem, "passphrase-giusta")).Type);
     }
 
     [Fact]
@@ -98,8 +99,8 @@ public sealed class SshKeyTests
     [Fact]
     public void Portal_keys_use_the_credential_password_as_passphrase()
     {
-        using var ec = ECDsa.Create(ECCurve.NamedCurves.nistP256);
-        var encrypted = ec.ExportEncryptedPkcs8PrivateKeyPem("Password-Hudu-1",
+        using var rsa = RSA.Create(2048);
+        var encrypted = rsa.ExportEncryptedPkcs8PrivateKeyPem("Password-Hudu-1",
             new PbeParameters(PbeEncryptionAlgorithm.Aes256Cbc, HashAlgorithmName.SHA256, 10_000));
         Assert.True(SshKeys.LooksEncrypted(encrypted));
         Assert.Equal("Password-Hudu-1", SshKeys.FromPortal(encrypted, "Password-Hudu-1")!.Value.Material.Passphrase);
