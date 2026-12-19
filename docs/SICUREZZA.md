@@ -160,7 +160,8 @@ server (se la licenza lo consente), rotazione periodica, alert sugli accessi API
   e le password si cifrano di nuovo come quelle del PC (Windows o portale). Con `LocalPasswords = 0`
   le password non si esportano né si importano. La frase non si recupera: va comunicata a parte, mai
   insieme al file.
-- **Aggiornamenti del Launcher**: il portale distribuisce il Launcher incluso nella sua immagine, ma
+- **Aggiornamenti del Launcher**: il portale distribuisce il Launcher incluso nella sua immagine (senza
+  portale si usa l'ultima Release di GitHub del repository da cui è compilato), ma
   il Launcher installa un aggiornamento solo se il feed (con gli hash dei pacchetti) è firmato con la
   chiave ECDSA P-256 della pipeline, che esiste solo nei segreti di GitHub. Dalla 1.5.11 la pipeline
   aggiunge una seconda firma **ML-DSA-65** (post-quantistica, FIPS 204): i Launcher con quella chiave,

@@ -40,6 +40,8 @@
     <AssemblyMetadata Include="UpdatePublicKey" Value="$(UpdatePublicKey)" />
     <!-- Seconda chiave pubblica, post-quantistica (ML-DSA-65, base64): -p:UpdatePublicKeyMlDsa=... -->
     <AssemblyMetadata Include="UpdatePublicKeyMlDsa" Value="$(UpdatePublicKeyMlDsa)" />
+    <!-- Repository GitHub (proprietario/nome) delle cui Release si aggiorna un Launcher senza portale: -p:UpdateRepository=... -->
+    <AssemblyMetadata Include="UpdateRepository" Value="$(UpdateRepository)" />
   </ItemGroup>
 
   <ItemGroup>

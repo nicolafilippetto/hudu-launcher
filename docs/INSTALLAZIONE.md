@@ -306,6 +306,9 @@ Aggiornando il container si aggiorna anche il Launcher distribuito:
   equivalente resta solo nelle Release di GitHub.
 - **Aggiornamenti**: all'apertura il Launcher controlla il portale e propone la nuova versione; se
   ci sono connessioni aperte la installa alla chiusura. Niente diritti di amministratore.
+- **Senza portale** (Launcher usato solo con la connessione rapida e le connessioni locali): controlla
+  l'ultima Release del repository da cui è stato compilato, con lo stesso feed firmato, e si aggiorna
+  allo stesso modo, anche in silenzio quando è nascosto. Si spegne con il criterio `GitHubUpdates = 0`.
 - **Controllo**: **Amministrazione → Launcher** mostra per ogni utente versione, PC e ultimo uso
   (li comunica il Launcher a ogni connessione) e permette di impostare una **versione minima**:
   i Launcher più vecchi non si collegano e propongono l'aggiornamento.
@@ -451,6 +454,7 @@ Chiave `HKCU\Software\Policies\HuduLauncher` (o `HKLM\...` per tutto il PC):
 | `WinboxPath` | Stringa | Percorso di `winbox.exe` per le connessioni MikroTik. Se manca, il Launcher lo chiede al tecnico alla prima connessione WinBox (e si cambia dalle impostazioni) |
 | `TnsNamesPath` | Stringa | `tnsnames.ora` in cui il Launcher aggiunge le voci `HUDULAUNCHER_n` per le connessioni Oracle. Deve essere modificabile dall'utente (non dentro `C:\Program Files`). Se manca, si chiede alla prima connessione Oracle |
 | `AutoStart` | Stringa | `1`: modalità in background sempre attiva (avvio all'accesso a Windows, accesso 365 e aggiornamenti preparati in anticipo); `0`: mai, il Launcher si apre solo dai link e si chiude con la finestra. Se manca, è attiva e il tecnico può spegnerla nelle impostazioni del Launcher |
+| `GitHubUpdates` | Stringa | `0`: un Launcher senza portale non si aggiorna dalle Release di GitHub (per esempio se le versioni si distribuiscono con Intune). Se manca, si aggiorna dalle Release del repository da cui è stato compilato, solo con il feed firmato dalla pipeline. Con il portale non conta: gli aggiornamenti arrivano sempre dal portale |
 | `QuickConnect` | Stringa | `0`: niente connessione rapida (indirizzo o porta seriale scritti dal tecnico, senza portale): le connessioni partono solo dal portale. Spegne anche le connessioni locali salvate. Se manca, è disponibile |
 | `LocalPasswords` | Stringa | `0`: nelle connessioni locali salvate le password non si possono ricordare (si chiedono a ogni connessione) né esportare o importare. Se manca, il tecnico può salvarle, cifrate con DPAPI per il suo utente di Windows o con la chiave del portale |
 | `LocalPasswordsPortal` | Stringa | `1`: le password delle connessioni locali si salvano cifrate con la chiave del portale (valgono su tutti i PC dell'utente; servono il portale in https, l'accesso Microsoft 365 e le credenziali personali attive); `0`: sempre con Windows (DPAPI). Se manca, sceglie il tecnico nelle Impostazioni (predefinito: Windows) |
