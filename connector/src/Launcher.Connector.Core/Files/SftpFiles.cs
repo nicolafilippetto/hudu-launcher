@@ -15,7 +15,7 @@ public sealed class SftpFiles(SshTarget target) : SshFiles(target)
 
     public override async Task ConnectAsync(CancellationToken ct)
     {
-        var client = new SftpClient(SshLogin.Create(Target)) { KeepAliveInterval = TimeSpan.FromSeconds(30) };
+        var client = new SftpClient(await LoginAsync(ct)) { KeepAliveInterval = TimeSpan.FromSeconds(30) };
         _client = await ConnectClientAsync(client, ct);
         HomeDirectory = string.IsNullOrEmpty(_client.WorkingDirectory) ? "/" : _client.WorkingDirectory;
     }

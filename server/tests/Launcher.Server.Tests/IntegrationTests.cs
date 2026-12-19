@@ -162,11 +162,28 @@ public class LauncherFactory : WebApplicationFactory<Program>
         }
     }
 
-    /// <summary>Hudu finto: risponde solo alla lettura della credenziale 501.</summary>
+    /// <summary>Testo finto con la forma di una chiave privata (non è una chiave vera).</summary>
+    public const string FakeKey = "-----BEGIN OPENSSH PRIVATE KEY-----\nQUJDRA==\n-----END OPENSSH PRIVATE KEY-----\n";
+
+    /// <summary>Hudu finto: risponde solo alla lettura della credenziale 501 (e ai suoi allegati).</summary>
     private sealed class FakeHudu : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
+            // Archivio dei file, fuori da Hudu: la chiave API di Hudu non deve mai arrivarci.
+            if (request.RequestUri!.Host == "files.test")
+            {
+                return Task.FromResult(request.Headers.Contains("x-api-key")
+                    ? new HttpResponseMessage(HttpStatusCode.Forbidden)
+                    : new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(FakeKey.Replace("OPENSSH", "RSA", StringComparison.Ordinal)) });
+            }
+
+            if (request.Headers.TryGetValues("x-api-key", out var apiKeys) && apiKeys.Single() == "chiave"
+                && request.RequestUri!.AbsolutePath.StartsWith("/api/v1/uploads", StringComparison.Ordinal))
+            {
+                return Task.FromResult(Upload(request.RequestUri));
+            }
+
             if (request.Headers.TryGetValues("x-api-key", out var keys) && keys.Single() == "chiave"
                 && request.RequestUri!.AbsolutePath == "/api/v1/asset_passwords/501")
             {
@@ -234,6 +251,35 @@ public class LauncherFactory : WebApplicationFactory<Program>
 
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
         }
+    }
+
+    /// <summary>Allegati: chiavi della credenziale 501 (una dal file, una con redirect), più file da scartare.</summary>
+    private static HttpResponseMessage Upload(Uri uri)
+    {
+        if (uri.AbsolutePath == "/api/v1/uploads")
+        {
+            var page = uri.Query.Contains("page=1&", StringComparison.Ordinal)
+                ? """
+                  [{"id":900,"name":"id_ed25519","size":"120","uploadable_type":"AssetPassword","uploadable_id":501,"archived_at":null},
+                   {"id":901,"name":"server.pem","size":"130","uploadable_type":"AssetPassword","uploadable_id":501},
+                   {"id":902,"name":"id_ed25519.pub","size":"90","uploadable_type":"AssetPassword","uploadable_id":501},
+                   {"id":903,"name":"licenza.key","size":"20","uploadable_type":"AssetPassword","uploadable_id":501},
+                   {"id":904,"name":"altro.pem","size":"130","uploadable_type":"AssetPassword","uploadable_id":502},
+                   {"id":905,"name":"vecchia.pem","size":"130","uploadable_type":"AssetPassword","uploadable_id":501,"archived_at":"2026-01-01T00:00:00Z"},
+                   {"id":906,"name":"enorme.pem","size":"999999","uploadable_type":"AssetPassword","uploadable_id":501},
+                   {"id":907,"name":"asset.pem","size":"130","uploadable_type":"Asset","uploadable_id":501}]
+                  """
+                : "[]";
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(page, System.Text.Encoding.UTF8, "application/json") };
+        }
+
+        return uri.AbsolutePath switch
+        {
+            "/api/v1/uploads/900" => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(FakeKey) },
+            "/api/v1/uploads/901" => new HttpResponseMessage(HttpStatusCode.Redirect) { Headers = { Location = new Uri("https://files.test/chiave?firma=x") } },
+            "/api/v1/uploads/903" => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("CODICE-LICENZA-123") },
+            _ => new HttpResponseMessage(HttpStatusCode.NotFound),
+        };
     }
 
     private sealed class TimeoutHandler : HttpMessageHandler
@@ -366,6 +412,24 @@ public sealed partial class IntegrationTests(LauncherFactory factory) : IClassFi
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Contains("frame-ancestors 'none'", response.Headers.GetValues("Content-Security-Policy").Single(), StringComparison.Ordinal);
         Assert.Equal("nosniff", response.Headers.GetValues("X-Content-Type-Options").Single());
+    }
+
+    [Fact]
+    public async Task Ssh_keys_attached_to_a_credential_are_read_without_leaking_the_api_key()
+    {
+        await factory.SeedAsync();
+        using var scope = factory.Services.CreateScope();
+        var hudu = scope.ServiceProvider.GetRequiredService<HuduClient>();
+
+        var keys = await hudu.GetCredentialKeysAsync(501, TestContext.Current.CancellationToken);
+
+        // Solo i file da chiave privata della credenziale 501, non archiviati: il secondo arriva dal redirect
+        // verso l'archivio dei file, che risponde solo senza la chiave API di Hudu.
+        Assert.Equal(["id_ed25519", "server.pem"], keys.Select(k => k.Name));
+        Assert.Equal(LauncherFactory.FakeKey, keys[0].PrivateKey);
+        Assert.Contains("BEGIN RSA PRIVATE KEY", keys[1].PrivateKey, StringComparison.Ordinal);
+        Assert.DoesNotContain("PRIVATE", keys[0].ToString(), StringComparison.Ordinal);
+        Assert.Empty(await hudu.GetCredentialKeysAsync(502_000, TestContext.Current.CancellationToken));
     }
 
     [Fact]

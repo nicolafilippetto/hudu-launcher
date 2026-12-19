@@ -6,6 +6,7 @@ using System.Windows.Threading;
 using Launcher.Connector.Core;
 using Launcher.Connector.Core.Local;
 using Launcher.Connector.Core.Serial;
+using Launcher.Connector.Core.Ssh;
 using Launcher.Connector.Services;
 
 namespace Launcher.Connector.Sessions;
@@ -16,7 +17,9 @@ namespace Launcher.Connector.Sessions;
 /// l'ultima volta, altrimenti il cavo console o l'adattatore USB-seriale; collegando un cavo mentre la
 /// finestra è aperta, si passa a quello. Nessun dato si salva tranne protocollo, adattatore e velocità, salvo
 /// che il tecnico chieda di salvare la connessione tra quelle locali.
-/// La stessa finestra crea e modifica le connessioni locali.
+/// La stessa finestra crea e modifica le connessioni locali. Per SSH, SFTP e SCP l'accesso può usare una
+/// chiave: nella connessione rapida un file letto dal disco al collegamento (mai copiato), nelle connessioni
+/// salvate una chiave importata e cifrata come le password; in entrambe l'agent SSH di Windows.
 /// </summary>
 public sealed record QuickConnectResult(ConnectionInfo Info, LocalConnection? Saved);
 
@@ -51,6 +54,14 @@ public sealed class QuickConnectDialog
     private readonly TextBox _notes = new() { Margin = new Thickness(0, 4, 0, 0), AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, Height = 54, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, MaxLength = LocalConnectionBook.MaxNotes };
     private readonly CheckBox _remember = new() { Content = LocalSecrets.SaveLabel, Margin = new Thickness(0, 10, 0, 0) };
     private readonly TextBlock _rememberHint = Hint("");
+    private readonly StackPanel _accessPanel = new() { Margin = new Thickness(0, 10, 0, 0) };
+    private readonly ComboBox _access = new() { Margin = new Thickness(0, 4, 0, 0) };
+    private readonly StackPanel _keyPanel = new();
+    private readonly StackPanel _agentPanel = new();
+    private readonly TextBlock _keyStatus = Hint("");
+    private readonly PasswordBox _keyPassphrase = new() { Margin = new Thickness(0, 4, 0, 0), VerticalContentAlignment = VerticalAlignment.Center };
+    private readonly ComboBox _agentKey = new() { Margin = new Thickness(0, 4, 0, 0) };
+    private readonly TextBlock _agentStatus = Hint("");
 
     private ConnectionProtocol _protocol;
     private IReadOnlyList<string> _present = [];
@@ -62,6 +73,9 @@ public sealed class QuickConnectDialog
     private LocalConnection? _saved;
     private SerialOptions? _preferredSerial;
     private bool _closed;
+    private string? _keyPath;
+    private bool _loadingAgent;
+    private readonly Dictionary<string, string> _agentLabels = [];
 
     private QuickConnectDialog(Window owner, LocalConnectionStore? store, LocalConnection? editing, bool editMode, Guid? folder)
     {
@@ -162,6 +176,7 @@ public sealed class QuickConnectDialog
         credentials.Children.Add(Field("Password", _password, 2));
         root.Children.Add(credentials);
         root.Children.Add(_credentialHint);
+        root.Children.Add(BuildAccess());
         root.Children.Add(_note);
         root.Children.Add(BuildSave());
         root.Children.Add(_error);
@@ -187,6 +202,234 @@ public sealed class QuickConnectDialog
         root.Children.Add(buttons);
         return root;
     }
+
+    private enum Access
+    {
+        Password,
+        Key,
+        Agent,
+    }
+
+    private Access SelectedAccess => (_access.SelectedItem as ComboBoxItem)?.Tag is Access access ? access : Access.Password;
+
+    /// <summary>Chiave importata permessa: nelle connessioni salvate si cifra come le password, se il criterio lo permette.</summary>
+    private static bool StoredKeysAllowed => ConnectorSettings.LocalPasswordsAllowed;
+
+    /// <summary>Accesso per SSH, SFTP e SCP: password, chiave (file o importata) o agent SSH.</summary>
+    private StackPanel BuildAccess()
+    {
+        _access.Items.Add(new ComboBoxItem { Content = "Password", Tag = Access.Password });
+        if (!_editMode || StoredKeysAllowed)
+        {
+            _access.Items.Add(new ComboBoxItem { Content = _editMode ? "Chiave SSH importata" : "File di chiave SSH", Tag = Access.Key });
+        }
+
+        _access.Items.Add(new ComboBoxItem { Content = "Agent SSH (OpenSSH, 1Password, Bitwarden, KeePassXC…)", Tag = Access.Agent });
+        _access.SelectedIndex = 0;
+        _access.SelectionChanged += (_, _) => ShowAccess();
+        _accessPanel.Children.Add(new TextBlock { Text = "Accesso", FontWeight = FontWeights.SemiBold });
+        _accessPanel.Children.Add(_access);
+
+        // Chiave: il file si sceglie dal disco. Nella connessione rapida si legge al collegamento; salvando si
+        // importa (cifrata) e il file non serve più.
+        var choose = new Button { Content = "Scegli il file della chiave…", Padding = new Thickness(12, 3, 12, 3), Margin = new Thickness(0, 8, 0, 0), HorizontalAlignment = HorizontalAlignment.Left };
+        choose.Click += (_, _) => ChooseKeyFile();
+        _keyPanel.Children.Add(choose);
+        _keyPanel.Children.Add(_keyStatus);
+        var passphrase = Field("Passphrase della chiave (se è protetta)", _keyPassphrase, 0);
+        passphrase.Margin = new Thickness(0, 8, 0, 0);
+        _keyPanel.Children.Add(passphrase);
+        _keyPassphrase.LostFocus += (_, _) => InspectKeyFile();
+        _keyPanel.Children.Add(Hint(_editMode
+            ? "La chiave si salva cifrata come le password e si esporta solo nel file protetto dalla frase."
+            : "Il file si legge al collegamento, senza copiarlo. Salvando la connessione, la chiave si importa cifrata."));
+        _accessPanel.Children.Add(_keyPanel);
+
+        // Agent: le chiavi restano nel gestore; il Launcher chiede solo le firme.
+        var agentLine = new DockPanel { Margin = new Thickness(0, 8, 0, 0) };
+        var refresh = new Button
+        {
+            Content = new TextBlock { Style = (Style)Application.Current.FindResource("Icon"), Text = "\uE72C", FontSize = 16 },
+            ToolTip = "Rileggi le chiavi dell'agent",
+            Padding = new Thickness(0),
+            Margin = new Thickness(8, 0, 0, 0),
+            VerticalAlignment = VerticalAlignment.Bottom,
+        };
+        refresh.SetBinding(FrameworkElement.HeightProperty, new System.Windows.Data.Binding(nameof(FrameworkElement.ActualHeight)) { Source = _agentKey });
+        refresh.SetBinding(FrameworkElement.WidthProperty, new System.Windows.Data.Binding(nameof(FrameworkElement.ActualHeight)) { Source = _agentKey });
+        refresh.Click += (_, _) => _ = LoadAgentKeysAsync(KeyFingerprintChoice());
+        DockPanel.SetDock(refresh, Dock.Right);
+        agentLine.Children.Add(refresh);
+        agentLine.Children.Add(_agentKey);
+        _agentPanel.Children.Add(agentLine);
+        _agentPanel.Children.Add(_agentStatus);
+        _agentPanel.Children.Add(Hint("La chiave resta nel gestore delle chiavi: il Launcher chiede solo la firma per entrare."));
+        _accessPanel.Children.Add(_agentPanel);
+        ShowAccess();
+        return _accessPanel;
+    }
+
+    private void ShowAccess()
+    {
+        var supports = LocalConnection.SupportsKeys(_protocol);
+        _accessPanel.Visibility = supports ? Visibility.Visible : Visibility.Collapsed;
+        var access = supports ? SelectedAccess : Access.Password;
+        _keyPanel.Visibility = access == Access.Key ? Visibility.Visible : Visibility.Collapsed;
+        _agentPanel.Visibility = access == Access.Agent ? Visibility.Visible : Visibility.Collapsed;
+        if (access == Access.Agent && _agentKey.Items.Count == 0)
+        {
+            _ = LoadAgentKeysAsync(_editing?.KeySource == SshKeySource.Agent ? _editing.KeyFingerprint : null);
+        }
+
+        UpdateCredentialHint();
+    }
+
+    private string? KeyFingerprintChoice() => (_agentKey.SelectedItem as ComboBoxItem)?.Tag as string;
+
+    /// <summary>Chiavi dell'agent (fuori dal thread della finestra: la pipe può far attendere).</summary>
+    private async Task LoadAgentKeysAsync(string? wanted)
+    {
+        if (_loadingAgent)
+        {
+            return;
+        }
+
+        _loadingAgent = true;
+        _agentStatus.Text = "Lettura delle chiavi dell'agent…";
+        try
+        {
+            var keys = await Task.Run(() => SshAgentClient.Default.ListKeys().Where(SshAgentKeySource.Supports).ToList());
+            if (_closed)
+            {
+                return;
+            }
+
+            _agentKey.Items.Clear();
+            _agentKey.Items.Add(new ComboBoxItem { Content = "Tutte le chiavi dell'agent, in ordine", Tag = null });
+            foreach (var key in keys)
+            {
+                _agentKey.Items.Add(new ComboBoxItem { Content = key.Info.Display, Tag = key.Info.Fingerprint });
+                _agentLabels[key.Info.Fingerprint] = key.Info.Display;
+            }
+
+            if (wanted is not null && keys.All(k => k.Info.Fingerprint != wanted))
+            {
+                // Chiave scelta ma non nell'agent adesso (gestore bloccato): resta scelta, per salvare senza cambiarla.
+                _agentKey.Items.Add(new ComboBoxItem { Content = (_editing?.KeyLabel ?? wanted) + " (non nell'agent adesso)", Tag = wanted });
+            }
+
+            _agentKey.SelectedItem = _agentKey.Items.Cast<ComboBoxItem>().FirstOrDefault(i => wanted is not null && i.Tag as string == wanted) ?? _agentKey.Items[0];
+            _agentStatus.Text = keys.Count == 0
+                ? "L'agent non ha chiavi: sblocca il gestore delle chiavi o aggiungine una."
+                : $"Chiavi nell'agent: {keys.Count}.";
+        }
+        catch (SshAgentException ex)
+        {
+            if (_closed)
+            {
+                return;
+            }
+
+            _agentKey.Items.Clear();
+            _agentKey.Items.Add(new ComboBoxItem { Content = "Tutte le chiavi dell'agent, in ordine", Tag = null });
+            if (wanted is not null)
+            {
+                _agentKey.Items.Add(new ComboBoxItem { Content = (_editing?.KeyLabel ?? wanted) + " (agent non raggiungibile)", Tag = wanted });
+            }
+
+            _agentKey.SelectedIndex = _agentKey.Items.Count - 1;
+            _agentStatus.Text = ex.Message;
+        }
+        finally
+        {
+            _loadingAgent = false;
+        }
+    }
+
+    private void ChooseKeyFile()
+    {
+        var ssh = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".ssh");
+        var open = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = "Chiave privata SSH",
+            Filter = "Chiavi SSH (id_*, *.pem, *.key, *.ppk)|id_*;*.pem;*.key;*.ppk|Tutti i file (*.*)|*.*",
+            InitialDirectory = Directory.Exists(ssh) ? ssh : Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
+        };
+        if (open.ShowDialog(_window) != true)
+        {
+            return;
+        }
+
+        _keyPath = open.FileName;
+        _keyPassphrase.Password = "";
+        InspectKeyFile();
+    }
+
+    /// <summary>Controlla il file scelto (tipo e impronta); la chiave non resta in memoria.</summary>
+    private SshKeyInfo? InspectKeyFile()
+    {
+        if (_keyPath is null)
+        {
+            return null;
+        }
+
+        try
+        {
+            var info = SshKeys.Inspect(new SshKeyMaterial(SshKeys.ReadFile(_keyPath), NullIfEmpty(_keyPassphrase.Password)));
+            _keyStatus.Text = $"{Path.GetFileName(_keyPath)}: {info.Display}";
+            return info;
+        }
+        catch (SshKeyException ex)
+        {
+            _keyStatus.Text = $"{Path.GetFileName(_keyPath)}: {ex.Message}";
+            return null;
+        }
+    }
+
+    private static string? NullIfEmpty(string value) => value.Length == 0 ? null : value;
+
+    /// <summary>La chiave per la connessione da aprire ora; null (con l'errore mostrato) se manca qualcosa.</summary>
+    private (bool Ok, SshKeyCredential? Key) KeyForConnect()
+    {
+        if (!LocalConnection.SupportsKeys(_protocol))
+        {
+            return (true, null);
+        }
+
+        switch (SelectedAccess)
+        {
+            case Access.Agent:
+                return (true, new SshKeyCredential(SshKeySource.Agent, AgentFingerprint: KeyFingerprintChoice()));
+            case Access.Key when _keyPath is not null:
+                return InspectKeyFile() is null
+                    ? Fail("La chiave non si apre: " + _keyStatus.Text)
+                    : (true, new SshKeyCredential(SshKeySource.File, FilePath: _keyPath, FilePassphrase: NullIfEmpty(_keyPassphrase.Password)));
+            case Access.Key when _editing is { KeySource: SshKeySource.Stored, HasPrivateKey: true }:
+                return (true, null);
+            case Access.Key:
+                return Fail("Scegli il file della chiave privata.");
+            default:
+                return (true, null);
+        }
+
+        (bool, SshKeyCredential?) Fail(string message)
+        {
+            ShowError(message);
+            return (false, null);
+        }
+    }
+
+    private void UpdateCredentialHint() =>
+        _credentialHint.Text = (LocalConnection.SupportsKeys(_protocol) && SelectedAccess != Access.Password
+            ? "Con la chiave serve l'utente; la password è facoltativa: si usa se la chiave non basta e per sudo nella scheda File."
+            : _protocol switch
+            {
+                ConnectionProtocol.Serial => "Facoltativi: il pulsante Password li scrive quando l'apparato li chiede.",
+                ConnectionProtocol.Http or ConnectionProtocol.Https => "Facoltativi: di solito li chiede la pagina.",
+                ConnectionProtocol.Telnet => "Facoltativi: il Launcher li scrive quando il server li chiede.",
+                ConnectionProtocol.Rdp => "Se mancano, li chiede Windows al collegamento.",
+                _ => "Se manca la password, si chiede al collegamento.",
+            }) + _credentialHintSuffix;
 
     /// <summary>Nome, cartella, note e password ricordata: sempre in modifica, a richiesta nella connessione rapida.</summary>
     private StackPanel BuildSave()
@@ -268,6 +511,15 @@ public sealed class QuickConnectDialog
             _credentialHintSuffix = _store?.Secrets.ReadableHere(editing) == false
                 ? " La password salvata è di un altro PC: riscrivila per usarla anche qui."
                 : " Lascia vuoto per tenere la password salvata.";
+        }
+
+        if (editing.KeySource is { } source)
+        {
+            var wanted = source == SshKeySource.Agent ? Access.Agent : Access.Key;
+            _access.SelectedItem = _access.Items.Cast<ComboBoxItem>().FirstOrDefault(i => i.Tag is Access a && a == wanted) ?? _access.Items[0];
+            _keyStatus.Text = source == SshKeySource.Stored
+                ? (editing.HasPrivateKey ? $"Chiave salvata: {editing.KeyLabel}. Scegli un file solo per sostituirla." : "Nessuna chiave salvata: scegli il file.")
+                : "";
         }
 
         if (editing.Serial is { } serial)
@@ -398,14 +650,6 @@ public sealed class QuickConnectDialog
             _portEdited = false;
         }
 
-        _credentialHint.Text = protocol switch
-        {
-            ConnectionProtocol.Serial => "Facoltativi: il pulsante Password li scrive quando l'apparato li chiede.",
-            ConnectionProtocol.Http or ConnectionProtocol.Https => "Facoltativi: di solito li chiede la pagina.",
-            ConnectionProtocol.Telnet => "Facoltativi: il Launcher li scrive quando il server li chiede.",
-            ConnectionProtocol.Rdp => "Se mancano, li chiede Windows al collegamento.",
-            _ => "Se manca la password, si chiede al collegamento.",
-        } + _credentialHintSuffix;
         _note.Text = protocol switch
         {
             ConnectionProtocol.Ftp => "Se il server FTP non è cifrato, il Launcher ti avvisa prima di mandare la password.",
@@ -414,6 +658,7 @@ public sealed class QuickConnectDialog
             _ => "",
         };
         _note.Visibility = _note.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+        ShowAccess();
 
         if (serial)
         {
@@ -551,6 +796,23 @@ public sealed class QuickConnectDialog
             info = QuickConnect.Create(_protocol, target, url, user, password);
         }
 
+        var (keyOk, key) = KeyForConnect();
+        if (!keyOk)
+        {
+            return;
+        }
+
+        if (key is not null)
+        {
+            if (string.IsNullOrWhiteSpace(user))
+            {
+                ShowError("Con la chiave SSH serve l'utente.");
+                return;
+            }
+
+            info = info with { Credential = (info.Credential ?? new CredentialInfo(user.Trim(), null)) with { SshKey = key } };
+        }
+
         LocalConnection? saved = null;
         if (_store is not null && (_editMode || _saveToggle.IsChecked == true))
         {
@@ -612,6 +874,67 @@ public sealed class QuickConnectDialog
             }
         }
 
+        // Chiave: importata (il file si legge ora e si cifra come le password) o l'agent con la chiave scelta.
+        var access = LocalConnection.SupportsKeys(_protocol) ? SelectedAccess : Access.Password;
+        SshKeySource? keySource = null;
+        string? keyStored = null, keyFingerprint = null, keyLabel = null;
+        if (access == Access.Agent)
+        {
+            keySource = SshKeySource.Agent;
+            keyFingerprint = KeyFingerprintChoice();
+            keyLabel = keyFingerprint is null ? null
+                : _agentLabels.TryGetValue(keyFingerprint, out var label) ? label
+                : _editing?.KeyFingerprint == keyFingerprint ? _editing.KeyLabel : null;
+            keyLabel = keyLabel is { Length: > LocalConnection.MaxKeyLabel } ? keyLabel[..LocalConnection.MaxKeyLabel] : keyLabel;
+        }
+        else if (access == Access.Key)
+        {
+            if (!StoredKeysAllowed)
+            {
+                ShowError("L'amministratore non permette di salvare le chiavi: usa l'agent SSH, o togli \"Salva anche tra le connessioni\".");
+                return null;
+            }
+
+            keySource = SshKeySource.Stored;
+            if (_keyPath is null)
+            {
+                // Modifica senza un file nuovo: resta la chiave salvata.
+                keyStored = _editing?.KeySource == SshKeySource.Stored ? _editing.PrivateKey : null;
+                keyLabel = _editing?.KeyLabel;
+                if (keyStored is null)
+                {
+                    ShowError("Scegli il file della chiave privata.");
+                    return null;
+                }
+            }
+            else
+            {
+                try
+                {
+                    var material = new SshKeyMaterial(SshKeys.ReadFile(_keyPath), NullIfEmpty(_keyPassphrase.Password));
+                    var info = SshKeys.Inspect(material);
+                    keyLabel = info.Display.Length > LocalConnection.MaxKeyLabel ? info.Display[..LocalConnection.MaxKeyLabel] : info.Display;
+                    keyFingerprint = info.Fingerprint;
+                    keyStored = await store.Secrets.SaveAsync(LocalConnection.KeySecretId(id), material.Serialize(),
+                        _editing?.KeySource == SshKeySource.Stored ? _editing.PrivateKey : null, CancellationToken.None);
+                }
+                catch (SshKeyException ex)
+                {
+                    ShowError("La chiave non si apre: " + ex.Message);
+                    return null;
+                }
+                catch (PortalException ex)
+                {
+                    if (!_closed)
+                    {
+                        ShowError("Chiave non salvata: " + ex.Message);
+                    }
+
+                    return null;
+                }
+            }
+        }
+
         // Annullata mentre si aspettava la chiave del portale: non si salva niente.
         if (_closed)
         {
@@ -630,7 +953,11 @@ public sealed class QuickConnectDialog
             stored,
             serial,
             string.IsNullOrWhiteSpace(_notes.Text) ? null : _notes.Text.Trim(),
-            _editMode ? _editing?.LastUsedAt : DateTimeOffset.Now);
+            _editMode ? _editing?.LastUsedAt : DateTimeOffset.Now,
+            keySource,
+            keyStored,
+            keyFingerprint,
+            keyLabel?.ReplaceLineEndings(" "));
         try
         {
             store.Update(book => book.Save(connection));

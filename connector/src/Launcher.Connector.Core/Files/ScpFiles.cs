@@ -124,7 +124,7 @@ public sealed class ScpFiles(SshTarget target) : SshFiles(target)
 
         _client?.Dispose();
         // Percorsi tra apici per la shell del server: qualunque nome arriva com'è.
-        var client = new ScpClient(SshLogin.Create(Target), RemotePathTransformation.ShellQuote);
+        var client = new ScpClient(await LoginAsync(ct), RemotePathTransformation.ShellQuote);
         _client = await ConnectClientAsync(client, ct);
         return _client;
     }

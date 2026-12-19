@@ -3,6 +3,8 @@ using System.Text;
 using System.Text.RegularExpressions;
 using System.Windows;
 using Launcher.Connector.Core;
+using Launcher.Connector.Core.Files;
+using Launcher.Connector.Core.Ssh;
 using Launcher.Connector.Services;
 using Renci.SshNet;
 using Renci.SshNet.Common;
@@ -31,7 +33,7 @@ public interface ITerminalBackend : IDisposable
 /// Collegamento SSH condiviso tra una scheda e le sue schede collegate (sessioni tmux o screen): ognuna apre il
 /// suo terminale sullo stesso collegamento, senza un nuovo accesso. Si chiude quando nessuna lo usa più.
 /// </summary>
-public sealed class SshConnection(SshClient client, string user, string password)
+public sealed class SshConnection(SshClient client, string user, string password, SshKeyCredential? key = null)
 {
     private readonly object _lock = new();
     private int _users = 1;
@@ -43,6 +45,9 @@ public sealed class SshConnection(SshClient client, string user, string password
 
     /// <summary>Password dell'accesso, anche per le schede collegate (che non rifanno l'accesso).</summary>
     public string Password => password;
+
+    /// <summary>Chiave dell'accesso (salvata, del portale, dell'agent o un file), per le schede File collegate.</summary>
+    public SshKeyCredential? Key => key;
 
     /// <summary>Un utente in più, se il collegamento è ancora aperto; null altrimenti.</summary>
     public SshConnection? TryShare()
@@ -132,35 +137,43 @@ public sealed class SshBackend(ConnectionInfo info, SessionEndpoint endpoint, Kn
     private async Task<SshConnection> OpenAsync(CancellationToken ct)
     {
         var user = info.Credential?.Username;
-        var password = info.Credential?.Password;
-        if (string.IsNullOrEmpty(user) || string.IsNullOrEmpty(password))
+        var password = info.Credential?.Password ?? "";
+        var key = info.Credential?.SshKey;
+        if (string.IsNullOrEmpty(user) || (key is null && password.Length == 0))
         {
-            var typed = Application.Current.Dispatcher.Invoke(() => CredentialPrompt.Ask($"SSH — {info.Name}", user))
+            var typed = Application.Current.Dispatcher.Invoke(() => CredentialPrompt.Ask($"SSH — {info.Name}", user,
+                    key is null ? null : "Scrivi l'utente per l'accesso con la chiave SSH (la password è facoltativa)."))
                 ?? throw new OperationCanceledException();
             (user, password) = typed;
         }
 
-        var keyboard = new KeyboardInteractiveAuthenticationMethod(user);
-        keyboard.AuthenticationPrompt += (_, e) =>
+        try
         {
-            // Avvisi del server durante l'accesso (es. password in scadenza): nelle istruzioni o prima della domanda.
-            ShowNotice(e.Instruction);
-            foreach (var prompt in e.Prompts)
-            {
-                ShowNotice(ServerNotice.BeforePrompt(prompt.Request));
-                if (prompt.Request.Contains("password", StringComparison.OrdinalIgnoreCase))
-                {
-                    prompt.Response = password;
-                }
-            }
-        };
-        var connection = new Renci.SshNet.ConnectionInfo(endpoint.Host, endpoint.Port, user,
-            new PasswordAuthenticationMethod(user, password), keyboard)
+            return await LoginAsync(user, password, key, ct);
+        }
+        catch (KeyRejectedException) when (password.Length == 0)
         {
-            Timeout = TimeSpan.FromSeconds(20),
-        };
-        // Banner del server prima dell'accesso (Banner di sshd_config).
-        connection.AuthenticationBanner += (_, e) => ShowNotice(e.BannerMessage);
+            // La chiave non è passata (non autorizzata sul server, agent bloccato o rifiutato): si prova la password.
+            var typed = Application.Current.Dispatcher.Invoke(() => CredentialPrompt.Ask($"SSH — {info.Name}", user,
+                    "La chiave SSH non è stata accettata. Scrivi la password per entrare."))
+                ?? throw new OperationCanceledException();
+            return await LoginAsync(typed.User, typed.Password, null, ct);
+        }
+    }
+
+    private async Task<SshConnection> LoginAsync(string user, string password, SshKeyCredential? key, CancellationToken ct)
+    {
+        // Avvisi del server durante l'accesso (es. password in scadenza) e banner prima dell'accesso.
+        var target = new SshTarget(endpoint.Host, endpoint.Port, user, password, ConfirmHostKey, key);
+        Renci.SshNet.ConnectionInfo connection;
+        try
+        {
+            connection = SshLogin.Create(target, ShowNotice, await SshLogin.KeysAsync(target, ct));
+        }
+        catch (Exception ex) when (ex is SshKeyException or SshAgentException)
+        {
+            throw new KeyRejectedException(ex.Message, ex);
+        }
 
         // Keep-alive: senza traffico, firewall e NAT chiudono le sessioni ferme.
         var client = new SshClient(connection) { KeepAliveInterval = TimeSpan.FromSeconds(30) };
@@ -170,7 +183,7 @@ public sealed class SshBackend(ConnectionInfo info, SessionEndpoint endpoint, Kn
         {
             await client.ConnectAsync(ct);
         }
-        catch (Exception ex) when (ex is SshException or SocketException or OperationCanceledException)
+        catch (Exception ex) when (ex is SshException or SocketException or OperationCanceledException or SshAgentException)
         {
             client.Dispose();
             if (ex is OperationCanceledException)
@@ -180,6 +193,8 @@ public sealed class SshBackend(ConnectionInfo info, SessionEndpoint endpoint, Kn
 
             throw ex switch
             {
+                SshAgentException => new KeyRejectedException(ex.Message, ex),
+                SshAuthenticationException when key is not null => new KeyRejectedException("Chiave SSH rifiutata dal server.", ex),
                 SshAuthenticationException => new InvalidOperationException("Credenziali SSH rifiutate dal server."),
                 SshConnectionException { DisconnectReason: Renci.SshNet.Messages.Transport.DisconnectReason.HostKeyNotVerifiable } =>
                     new InvalidOperationException("Connessione annullata: chiave del server non accettata."),
@@ -190,8 +205,11 @@ public sealed class SshBackend(ConnectionInfo info, SessionEndpoint endpoint, Kn
             };
         }
 
-        return new SshConnection(client, user, password);
+        return new SshConnection(client, user, password, key);
     }
+
+    /// <summary>Accesso con la chiave non riuscito (chiave rifiutata, non apribile o agent che non firma).</summary>
+    private sealed class KeyRejectedException(string message, Exception inner) : InvalidOperationException(message, inner);
 
     private void OnError(object? sender, ExceptionEventArgs e) => Closed?.Invoke("Errore SSH: " + e.Exception.Message);
 

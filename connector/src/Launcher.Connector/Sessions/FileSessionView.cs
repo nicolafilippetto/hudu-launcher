@@ -5,7 +5,9 @@ using System.Windows.Input;
 using System.Windows.Threading;
 using Launcher.Connector.Core;
 using Launcher.Connector.Core.Files;
+using Launcher.Connector.Core.Ssh;
 using Launcher.Connector.Services;
+using Renci.SshNet.Common;
 
 namespace Launcher.Connector.Sessions;
 
@@ -26,7 +28,7 @@ public sealed class FileSessionView : ISessionView
     private readonly SessionEndpoint _endpoint;
     private readonly KnownHosts _knownHosts;
     private readonly ConnectionProtocol _protocol;
-    private readonly (string User, string Password)? _login;
+    private readonly (string User, string Password, SshKeyCredential? Key)? _login;
     private readonly Grid _root = new();
     private readonly FilePane _local;
     private readonly FilePane _remote;
@@ -41,13 +43,14 @@ public sealed class FileSessionView : ISessionView
     private FilePane _active;
     private CancellationTokenSource? _operation;
     private bool _connecting;
+    private bool _sudoAsked;
     private SessionState _state = SessionState.Connecting;
     private string _statusText = "Connessione in corso…";
 
     /// <param name="protocol">Sftp, Scp o Ftp.</param>
-    /// <param name="login">Utente e password già usati (scheda aperta dal terminale SSH).</param>
+    /// <param name="login">Utente, password e chiave già usati (scheda aperta dal terminale SSH).</param>
     public FileSessionView(ConnectionInfo info, SessionEndpoint endpoint, KnownHosts knownHosts, ConnectionProtocol protocol,
-        (string User, string Password)? login = null)
+        (string User, string Password, SshKeyCredential? Key)? login = null)
     {
         _info = info;
         _endpoint = endpoint;
@@ -286,7 +289,22 @@ public sealed class FileSessionView : ISessionView
     /// <summary>Collegamento con il protocollo della scheda; se il server non ha SFTP si passa a SCP.</summary>
     private async Task<IRemoteFiles> OpenAsync(CancellationToken ct)
     {
-        var (user, password) = _login ?? Credentials();
+        var (user, password, key) = _login ?? Credentials();
+        try
+        {
+            return await OpenAsync(user, password, key, ct);
+        }
+        catch (RemoteFilesException ex) when (key is not null && password.Length == 0 && ex.InnerException is SshAuthenticationException or SshKeyException or SshAgentException)
+        {
+            // La chiave non è passata: si prova la password.
+            var typed = CredentialPrompt.Ask($"{_protocol.ToString().ToUpperInvariant()} — {_info.Name}", user,
+                "La chiave SSH non è stata accettata. Scrivi la password per entrare.") ?? throw new OperationCanceledException();
+            return await OpenAsync(typed.User, typed.Password, null, ct);
+        }
+    }
+
+    private async Task<IRemoteFiles> OpenAsync(string user, string password, SshKeyCredential? key, CancellationToken ct)
+    {
         if (_protocol == ConnectionProtocol.Ftp)
         {
             var ftp = new FtpFiles(new FtpTarget(_endpoint.Host, _endpoint.Port, user, password,
@@ -296,7 +314,7 @@ public sealed class FileSessionView : ISessionView
         }
 
         var target = new SshTarget(_endpoint.Host, _endpoint.Port, user, password,
-            fingerprint => TrustPrompts.HostKey(_info, _knownHosts, fingerprint));
+            fingerprint => TrustPrompts.HostKey(_info, _knownHosts, fingerprint), key);
         if (_protocol == ConnectionProtocol.Scp)
         {
             return await ConnectOrDisposeAsync(new ScpFiles(target), ct);
@@ -328,17 +346,23 @@ public sealed class FileSessionView : ISessionView
         }
     }
 
-    /// <summary>Credenziale del portale; se manca la si chiede (per l'FTP anonimo basta lasciare la password vuota).</summary>
-    private (string User, string Password) Credentials()
+    /// <summary>
+    /// Credenziale del portale o della connessione; se manca la si chiede (per l'FTP anonimo basta lasciare la
+    /// password vuota; con la chiave SSH basta l'utente).
+    /// </summary>
+    private (string User, string Password, SshKeyCredential? Key) Credentials()
     {
+        var key = _protocol == ConnectionProtocol.Ftp ? null : _info.Credential?.SshKey;
         if (_info.Credential is { Username: { Length: > 0 } user } credential
-            && (!string.IsNullOrEmpty(credential.Password) || _protocol == ConnectionProtocol.Ftp))
+            && (!string.IsNullOrEmpty(credential.Password) || _protocol == ConnectionProtocol.Ftp || key is not null))
         {
-            return (user, credential.Password ?? "");
+            return (user, credential.Password ?? "", key);
         }
 
-        return CredentialPrompt.Ask($"{_protocol.ToString().ToUpperInvariant()} — {_info.Name}", _info.Credential?.Username)
+        var typed = CredentialPrompt.Ask($"{_protocol.ToString().ToUpperInvariant()} — {_info.Name}", _info.Credential?.Username,
+                key is null ? null : "Scrivi l'utente per l'accesso con la chiave SSH (la password è facoltativa).")
             ?? throw new OperationCanceledException();
+        return (typed.User, typed.Password, key);
     }
 
     private void SetStatus(string text, SessionState state)
@@ -425,6 +449,20 @@ public sealed class FileSessionView : ISessionView
         if (_files is not { CanElevate: true } files)
         {
             return;
+        }
+
+        // Accesso con la chiave e senza password: sudo potrebbe chiederla. Si chiede una volta (vuota se sudo non
+        // la vuole) e resta solo in memoria per la scheda.
+        if (!files.Elevated && files is SshFiles { SudoPassword.Length: 0 } ssh && _sudoAsked is false)
+        {
+            if (PasswordPrompt.Ask(Window.GetWindow(_root), "Amministratore (sudo)",
+                    "Password per sudo su questo server. Lascia vuoto se sudo non la chiede.") is not { } sudo)
+            {
+                return;
+            }
+
+            ssh.SudoPassword = sudo;
+            _sudoAsked = true;
         }
 
         files.Elevated = !files.Elevated;

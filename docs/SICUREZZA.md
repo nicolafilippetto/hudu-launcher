@@ -149,6 +149,35 @@ server (se la licenza lo consente), rotazione periodica, alert sugli accessi API
   L'elenco resta in memoria, mai nel file delle connessioni. Il doppio clic apre il portale nel browser
   sull'asset e il tecnico si collega da lì come sempre: nessuna nuova strada per ottenere credenziali.
   Il token si chiede in modo silenzioso; la finestra di accesso compare solo su richiesta del tecnico.
+- **Chiavi SSH** (SSH, SFTP e SCP): la chiave privata non compare mai nei registri né nel file delle
+  connessioni in chiaro. Tre provenienze:
+  - **Allegata in Hudu alla credenziale**: il portale elenca gli allegati (solo metadati, in memoria
+    per due minuti, perché Hudu non li filtra per credenziale) e scarica, al momento della
+    connessione, solo i file della credenziale con nome da chiave (`.pem`, `.key`, `.ppk`, `.openssh`,
+    `id_*`, mai `.pub`), fino a 5 e 32 KB l'uno, scartando ciò che non è una chiave privata. Sempre e
+    solo GET; se Hudu risponde con un redirect verso l'archivio dei file, il redirect si segue a mano e
+    la chiave API va solo all'indirizzo di Hudu. Le chiavi viaggiano nella risposta del biglietto
+    come la password, solo ai Launcher che le sanno usare (dalla 1.7.4), mai nella cache offline, e il
+    portale non le salva. Nel registro c'è il numero di chiavi consegnate. Nel Launcher restano in
+    memoria per la scheda; con più chiavi il tecnico sceglie quale usare, una chiave protetta si apre
+    con la password della credenziale.
+  - **Agent SSH di Windows** (named pipe `openssh-ssh-agent`, la stessa di 1Password, Bitwarden e
+    KeePassXC; un'altra pipe con il valore di registro `SshAgentPipe`): la chiave privata non entra
+    mai nel Launcher, che manda all'agent i dati da firmare e riceve la firma. Nelle connessioni
+    salvate si ricorda solo l'impronta SHA256 della chiave scelta. Risposte dell'agent limitate (256
+    KB, 1000 chiavi), un collegamento per richiesta; certificati e chiavi hardware `sk-` non si usano.
+  - **File di chiave**: nella connessione rapida il file si legge dal disco a ogni collegamento e non
+    si copia da nessuna parte. Nelle connessioni salvate la chiave (con la sua passphrase) si importa
+    e si cifra come le password, con DPAPI o con la chiave del portale, usando un identificativo
+    diverso da quello della password (una copia spostata al posto dell'altra non si apre); una chiave
+    trovata in chiaro nel file si scarta. Con `LocalPasswords = 0` le chiavi non si importano (resta
+    l'agent). Nell'esportazione la chiave c'è solo nel file cifrato con la frase, mai in quello
+    leggibile.
+  Per RSA il Launcher firma con SHA-2 (`rsa-sha2-512`, `rsa-sha2-256`) prima di `ssh-rsa`. La chiave si
+  prova per prima; la password, se c'è, resta come seconda possibilità e per sudo. Con l'accesso a
+  chiave senza password, la modalità Amministratore della scheda File chiede la password di sudo una
+  volta (vuota se sudo non la vuole) e la tiene solo in memoria. Il file delle connessioni con chiavi
+  passa alla versione 2: un Launcher precedente lo apre in sola lettura, senza perdere niente.
 - **Esportazione e importazione delle connessioni locali**: senza password il file (`.hlconn`) è JSON
   leggibile e non contiene né le password cifrate né le date d'uso. Con le password il tecnico sceglie
   una frase (almeno 12 caratteri, scritta due volte) e **tutto** il contenuto (cartelle, indirizzi,
@@ -310,6 +339,10 @@ riguarda lo scambio di chiavi, non i certificati, che restano quelli attuali.
   salvano di nuovo da Modifica. Con la chiave del portale valgono su ogni PC e un programma dell'utente
   non le apre da solo, ma vale quanto detto per le credenziali personali: chi controlla la sessione del
   tecnico mentre il token è valido può chiedere la chiave al portale.
+- **Chiavi SSH importate nelle connessioni**: valgono le stesse considerazioni delle password locali
+  (DPAPI protegge dalla copia del file, non da un programma dell'utente). Per le chiavi dei clienti
+  meglio l'agent (il gestore delle chiavi chiede conferma e la chiave non esce) o la chiave allegata in
+  Hudu, letta solo al collegamento.
 - **File esportati con password**: la protezione è la frase. Una frase debole si indovina offline (i
   600.000 passaggi rallentano, non impediscono): usare una frase lunga e cancellare il file dopo
   l'importazione.

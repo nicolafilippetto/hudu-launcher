@@ -188,6 +188,22 @@ public static class ConnectorSettings
         set => SaveUserValue("LocalPanelWidth", value);
     }
 
+    /// <summary>Tema scelto dal tecnico: "Light", "Dark" o niente (come Windows).</summary>
+    public static string? Theme
+    {
+        get => ReadFrom("Theme", policyOnly: false);
+        set => SaveUserValue("Theme", value);
+    }
+
+    /// <summary>
+    /// Agent SSH da usare per le chiavi: nome della named pipe (di solito quella di OpenSSH; un'altra per
+    /// gestori che ne espongono una propria). Solo da criterio o dal registro, senza interfaccia.
+    /// </summary>
+    public static string SshAgentPipe => Read("SshAgentPipe") is { } pipe && IsPipeName(pipe) ? pipe : Core.Ssh.SshAgentClient.DefaultPipe;
+
+    private static bool IsPipeName(string value) =>
+        value.Length is > 0 and <= 200 && value.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.');
+
     /// <summary>Ultimo protocollo scelto nella connessione rapida.</summary>
     public static string? QuickConnectProtocol
     {

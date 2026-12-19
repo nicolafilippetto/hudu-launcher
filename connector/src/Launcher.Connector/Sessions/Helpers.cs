@@ -73,10 +73,47 @@ public static class TextPrompt
     }
 }
 
+/// <summary>Finestra per chiedere solo una password (sudo, passphrase): può restare vuota.</summary>
+public static class PasswordPrompt
+{
+    /// <summary>La password scritta (anche vuota), o null se si annulla.</summary>
+    public static string? Ask(Window? owner, string title, string message)
+    {
+        owner ??= Application.Current.MainWindow;
+        var window = new Window
+        {
+            Title = title,
+            Width = 400,
+            SizeToContent = SizeToContent.Height,
+            ResizeMode = ResizeMode.NoResize,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Owner = owner,
+            ShowInTaskbar = false,
+        };
+        var password = new PasswordBox { Margin = new Thickness(0, 8, 0, 6) };
+        var ok = new Button { Content = "OK", IsDefault = true, Padding = new Thickness(16, 4, 16, 4), Margin = new Thickness(0, 8, 8, 0) };
+        var cancel = new Button { Content = "Annulla", IsCancel = true, Padding = new Thickness(16, 4, 16, 4), Margin = new Thickness(0, 8, 0, 0) };
+        ok.Click += (_, _) => window.DialogResult = true;
+
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
+        buttons.Children.Add(ok);
+        buttons.Children.Add(cancel);
+        var panel = new StackPanel { Margin = new Thickness(18) };
+        panel.Children.Add(new TextBlock { Text = message, TextWrapping = TextWrapping.Wrap });
+        panel.Children.Add(password);
+        panel.Children.Add(buttons);
+        window.Content = panel;
+        window.Loaded += (_, _) => password.Focus();
+
+        return window.ShowDialog() == true ? password.Password : null;
+    }
+}
+
 /// <summary>Finestra per chiedere utente e password quando il portale non ha una credenziale.</summary>
 public static class CredentialPrompt
 {
-    public static (string User, string Password)? Ask(string title, string? defaultUser)
+    /// <param name="message">Frase sopra i campi; null per quella della credenziale mancante.</param>
+    public static (string User, string Password)? Ask(string title, string? defaultUser, string? message = null)
     {
         var window = new Window
         {
@@ -98,7 +135,7 @@ public static class CredentialPrompt
         buttons.Children.Add(ok);
         buttons.Children.Add(cancel);
         var panel = new StackPanel { Margin = new Thickness(18) };
-        panel.Children.Add(new TextBlock { Text = "Nessuna credenziale associata nel portale. Inseriscila per questa connessione.", TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 12) });
+        panel.Children.Add(new TextBlock { Text = message ?? "Nessuna credenziale associata nel portale. Inseriscila per questa connessione.", TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 12) });
         panel.Children.Add(new TextBlock { Text = "Utente" });
         panel.Children.Add(user);
         panel.Children.Add(new TextBlock { Text = "Password" });

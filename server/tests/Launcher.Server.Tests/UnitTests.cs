@@ -1127,3 +1127,40 @@ public sealed class RustDeskOptionalTests
         Assert.DoesNotContain(primary.Issues, i => i.Contains("gateway", StringComparison.OrdinalIgnoreCase));
     }
 }
+
+public sealed class HuduSshKeyTests
+{
+    [Theory]
+    [InlineData("id_ed25519", true)]
+    [InlineData("id_rsa", true)]
+    [InlineData("server.PEM", true)]
+    [InlineData("router.key", true)]
+    [InlineData("putty.ppk", true)]
+    [InlineData("id_rsa.pub", false)]
+    [InlineData("server.crt", false)]
+    [InlineData("leggimi.txt", false)]
+    [InlineData("chiave", false)]
+    public void Key_file_names_are_recognized(string name, bool expected) => Assert.Equal(expected, HuduClient.LooksLikeKeyFile(name));
+
+    [Fact]
+    public void Only_private_keys_are_accepted()
+    {
+        Assert.True(HuduClient.LooksLikePrivateKey("-----BEGIN OPENSSH PRIVATE KEY-----\nAAAA\n-----END OPENSSH PRIVATE KEY-----"));
+        Assert.True(HuduClient.LooksLikePrivateKey("\uFEFF-----BEGIN ENCRYPTED PRIVATE KEY-----\nAAAA"));
+        Assert.True(HuduClient.LooksLikePrivateKey("PuTTY-User-Key-File-3: ssh-ed25519\n"));
+        Assert.False(HuduClient.LooksLikePrivateKey("ssh-ed25519 AAAAC3Nza commento"));
+        Assert.False(HuduClient.LooksLikePrivateKey("-----BEGIN PUBLIC KEY-----\nAAAA"));
+        Assert.False(HuduClient.LooksLikePrivateKey("-----BEGIN CERTIFICATE-----\nAAAA"));
+        Assert.False(HuduClient.LooksLikePrivateKey("<html>accesso</html>"));
+    }
+
+    [Fact]
+    public void Keys_go_only_to_launchers_that_use_them()
+    {
+        Assert.False(ApiEndpoints.SupportsSshKeys(null));
+        Assert.False(ApiEndpoints.SupportsSshKeys("1.7.3"));
+        Assert.True(ApiEndpoints.SupportsSshKeys("1.7.4-ci.12"));
+        Assert.True(ApiEndpoints.SupportsSshKeys("1.8.0"));
+        Assert.DoesNotContain("segreta", new RedeemCredential("admin", "segreta", [new RedeemSshKey("id_rsa", "segreta")]).ToString(), StringComparison.Ordinal);
+    }
+}

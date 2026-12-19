@@ -13,11 +13,20 @@ public sealed class LocalExportException(string message, bool wrongPassphrase = 
     public bool WrongPassphrase { get; } = wrongPassphrase;
 }
 
-/// <summary>Contenuto di un file esportato, già controllato. Le password sono in chiaro: solo in memoria, per cifrarle di nuovo.</summary>
-public sealed record LocalExportContent(LocalConnectionBook Book, IReadOnlyDictionary<Guid, string> Passwords);
+/// <summary>
+/// Contenuto di un file esportato, già controllato. Password e chiavi SSH (testo di
+/// <see cref="Ssh.SshKeyMaterial.Serialize"/>) sono in chiaro: solo in memoria, per cifrarle di nuovo.
+/// </summary>
+public sealed record LocalExportContent(LocalConnectionBook Book, IReadOnlyDictionary<Guid, string> Passwords, IReadOnlyDictionary<Guid, string>? Keys = null)
+{
+    public IReadOnlyDictionary<Guid, string> Keys { get; init; } = Keys ?? new Dictionary<Guid, string>();
+}
 
-/// <summary>Esito dell'importazione: le connessioni nuove (senza password) e le password da cifrare per le connessioni nuove.</summary>
-public sealed record LocalImportResult(LocalConnectionBook Book, Guid ContainerId, int Folders, int Connections, IReadOnlyDictionary<Guid, string> Passwords);
+/// <summary>Esito dell'importazione: le connessioni nuove (senza segreti) e password e chiavi da cifrare per le connessioni nuove.</summary>
+public sealed record LocalImportResult(LocalConnectionBook Book, Guid ContainerId, int Folders, int Connections, IReadOnlyDictionary<Guid, string> Passwords, IReadOnlyDictionary<Guid, string>? Keys = null)
+{
+    public IReadOnlyDictionary<Guid, string> Keys { get; init; } = Keys ?? new Dictionary<Guid, string>();
+}
 
 /// <summary>
 /// Esportazione delle connessioni locali, per portarle su un altro PC o darle a un collega. Senza password il
@@ -25,7 +34,8 @@ public sealed record LocalImportResult(LocalConnectionBook Book, Guid ContainerI
 /// AES-256-GCM, con una chiave derivata dalla frase scelta all'esportazione (PBKDF2-SHA256, 600.000 passaggi,
 /// sale casuale): senza la frase il file non rivela niente, e chi lo modifica (ad esempio per mandare una
 /// password a un altro indirizzo) lo rende illeggibile. All'importazione ogni elemento riceve un Id nuovo e
-/// le password si cifrano di nuovo come quelle del PC (Windows o portale).
+/// le password si cifrano di nuovo come quelle del PC (Windows o portale). Le chiavi SSH importate nelle
+/// connessioni viaggiano come le password: solo nel file cifrato.
 /// </summary>
 public static class LocalConnectionExport
 {
@@ -64,7 +74,11 @@ public static class LocalConnectionExport
         string? Nonce = null,
         string? Data = null);
 
-    private sealed record Payload(IReadOnlyList<LocalFolder>? Folders, IReadOnlyList<LocalConnection>? Connections, IReadOnlyDictionary<Guid, string>? Passwords);
+    private sealed record Payload(
+        IReadOnlyList<LocalFolder>? Folders,
+        IReadOnlyList<LocalConnection>? Connections,
+        IReadOnlyDictionary<Guid, string>? Passwords,
+        IReadOnlyDictionary<Guid, string>? Keys = null);
 
     /// <summary>La cartella con tutto il suo contenuto, che diventa la radice; null = tutto l'albero.</summary>
     public static LocalConnectionBook Select(LocalConnectionBook book, Guid? folder)
@@ -95,14 +109,16 @@ public static class LocalConnectionExport
     }
 
     /// <summary>
-    /// Testo del file. Senza <paramref name="passwords"/> le password non escono; con le password serve
-    /// <paramref name="passphrase"/> (almeno <see cref="MinPassphrase"/> caratteri) e tutto viene cifrato.
+    /// Testo del file. Senza <paramref name="passwords"/> password e chiavi non escono; con le password serve
+    /// <paramref name="passphrase"/> (almeno <see cref="MinPassphrase"/> caratteri) e tutto viene cifrato,
+    /// comprese le chiavi SSH in <paramref name="keys"/> (testo di <see cref="Ssh.SshKeyMaterial.Serialize"/>).
     /// </summary>
-    public static string Create(LocalConnectionBook book, IReadOnlyDictionary<Guid, string>? passwords = null, string? passphrase = null, int iterations = Iterations)
+    public static string Create(LocalConnectionBook book, IReadOnlyDictionary<Guid, string>? passwords = null, string? passphrase = null,
+        int iterations = Iterations, IReadOnlyDictionary<Guid, string>? keys = null)
     {
-        // Mai le password cifrate del PC (inutili altrove) né quando si è usata una connessione.
+        // Mai i segreti cifrati del PC (inutili altrove) né quando si è usata una connessione.
         var folders = book.Folders;
-        var connections = book.Connections.Select(c => c with { Password = null, LastUsedAt = null }).ToList();
+        var connections = book.Connections.Select(c => c with { Password = null, PrivateKey = null, LastUsedAt = null }).ToList();
         if (passwords is null)
         {
             return JsonSerializer.Serialize(new Envelope(FormatName, Version, false, folders, connections), Json);
@@ -120,7 +136,9 @@ public static class LocalConnectionExport
 
         var ids = connections.Select(c => c.Id).ToHashSet();
         var included = passwords.Where(p => ids.Contains(p.Key) && !string.IsNullOrEmpty(p.Value) && p.Value.Length <= MaxPassword).ToDictionary();
-        var plain = JsonSerializer.SerializeToUtf8Bytes(new Payload(folders, connections, included), Json);
+        var storedKeys = connections.Where(c => c.KeySource == Ssh.SshKeySource.Stored).Select(c => c.Id).ToHashSet();
+        var includedKeys = (keys ?? new Dictionary<Guid, string>()).Where(k => storedKeys.Contains(k.Key) && Ssh.SshKeyMaterial.Parse(k.Value) is not null).ToDictionary();
+        var plain = JsonSerializer.SerializeToUtf8Bytes(new Payload(folders, connections, included, includedKeys.Count > 0 ? includedKeys : null), Json);
         var salt = RandomNumberGenerator.GetBytes(SaltSize);
         var nonce = RandomNumberGenerator.GetBytes(NonceSize);
         var data = new byte[plain.Length + TagSize];
@@ -202,7 +220,11 @@ public static class LocalConnectionExport
             var passwords = (payload.Passwords ?? new Dictionary<Guid, string>())
                 .Where(p => ids.Contains(p.Key) && !string.IsNullOrEmpty(p.Value) && p.Value.Length <= MaxPassword)
                 .ToDictionary();
-            return new LocalExportContent(book, passwords);
+            var storedKeys = book.Connections.Where(c => c.KeySource == Ssh.SshKeySource.Stored).Select(c => c.Id).ToHashSet();
+            var keys = (payload.Keys ?? new Dictionary<Guid, string>())
+                .Where(k => storedKeys.Contains(k.Key) && Ssh.SshKeyMaterial.Parse(k.Value) is not null)
+                .ToDictionary();
+            return new LocalExportContent(book, passwords, keys);
         }
         catch (CryptographicException ex)
         {
@@ -259,6 +281,7 @@ public static class LocalConnectionExport
             ParentId = f.ParentId is { } p && map.TryGetValue(p, out var mapped) && Depth(f) < LocalConnectionBook.MaxDepth ? mapped : container.Id,
         }).ToList();
         var passwords = new Dictionary<Guid, string>();
+        var keys = new Dictionary<Guid, string>();
         var connections = new List<LocalConnection>();
         foreach (var connection in imported.Connections)
         {
@@ -268,17 +291,23 @@ public static class LocalConnectionExport
                 passwords[id] = password;
             }
 
+            if (content.Keys.TryGetValue(connection.Id, out var key))
+            {
+                keys[id] = key;
+            }
+
             connections.Add(connection with
             {
                 Id = id,
                 FolderId = connection.FolderId is { } f && map.TryGetValue(f, out var mapped) ? mapped : container.Id,
                 Password = null,
+                PrivateKey = null,
                 LastUsedAt = null,
             });
         }
 
         var book = target with { Folders = [.. target.Folders, container, .. folders], Connections = [.. target.Connections, .. connections] };
-        return new LocalImportResult(book, container.Id, folders.Count, connections.Count, passwords);
+        return new LocalImportResult(book, container.Id, folders.Count, connections.Count, passwords, keys);
     }
 
     /// <summary>

@@ -17,7 +17,7 @@ public static class LocalExportDialogs
         var without = new RadioButton { Content = "Senza password", IsChecked = true, Margin = new Thickness(0, 10, 0, 0) };
         var with = new RadioButton
         {
-            Content = $"Con le password ({withPassword}), cifrate con una frase",
+            Content = $"Con password e chiavi SSH ({withPassword}), cifrate con una frase",
             IsEnabled = withPassword > 0,
             Margin = new Thickness(0, 6, 0, 0),
         };

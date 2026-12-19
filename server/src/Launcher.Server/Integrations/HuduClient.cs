@@ -28,6 +28,15 @@ public sealed record HuduIpAddress(string Address, string? Status, string? Fqdn,
 /// <param name="OtpSecret">Segreto OTP salvato in Hudu: resta nel portale, che ne calcola solo il codice.</param>
 public sealed record HuduCredential(int Id, int CompanyId, string Name, string? Username, string? Password, string? Url, string? OtpSecret = null);
 
+/// <summary>Allegato di Hudu: solo i metadati (nome, dimensione, a cosa è allegato).</summary>
+public sealed record HuduUpload(int Id, string Name, long? Size, string? UploadableType, int? UploadableId);
+
+/// <summary>Chiave privata SSH allegata a una credenziale di Hudu: letta al collegamento, mai salvata dal portale.</summary>
+public sealed record HuduSshKey(string Name, string PrivateKey)
+{
+    public override string ToString() => $"HuduSshKey {{ Name = {Name} }}";
+}
+
 public sealed class HuduException(string message, Exception? inner = null) : Exception(message, inner);
 
 /// <summary>
@@ -37,6 +46,16 @@ public sealed class HuduException(string message, Exception? inner = null) : Exc
 public sealed class HuduClient(IHttpClientFactory httpFactory, SettingsService settings, IHostEnvironment environment, ILogger<HuduClient> logger)
 {
     public const string HttpClientName = "hudu";
+
+    /// <summary>Dimensione massima di un file di chiave (una RSA 8192 in PEM sta sotto i 7 KB).</summary>
+    public const int MaxSshKeyBytes = 32 * 1024;
+
+    /// <summary>Chiavi lette al massimo per una credenziale.</summary>
+    public const int MaxSshKeys = 5;
+
+    private static readonly TimeSpan UploadsCacheTime = TimeSpan.FromMinutes(2);
+    private static readonly SemaphoreSlim UploadsGate = new(1, 1);
+    private static (string Source, DateTimeOffset At, IReadOnlyList<HuduUpload> Items)? _uploads;
 
     private static readonly TimeSpan MinInterval = TimeSpan.FromMilliseconds(220);
     private static readonly SemaphoreSlim Gate = new(1, 1);
@@ -243,6 +262,190 @@ public sealed class HuduClient(IHttpClientFactory httpFactory, SettingsService s
             GetString(item, "otp_secret"));
     }
 
+    /// <summary>
+    /// Chiavi SSH allegate alla credenziale (file con nomi da chiave: .pem, .key, .ppk, id_*), lette al momento
+    /// della connessione. Hudu non filtra gli allegati per credenziale: l'elenco (solo metadati) si legge tutto e
+    /// resta in memoria per due minuti. Un file che non sembra una chiave privata si scarta.
+    /// </summary>
+    public async Task<IReadOnlyList<HuduSshKey>> GetCredentialKeysAsync(int credentialId, CancellationToken ct)
+    {
+        var candidates = (await GetUploadsAsync(ct))
+            .Where(u => u.UploadableId == credentialId && IsPasswordUpload(u.UploadableType) && LooksLikeKeyFile(u.Name) && u.Size is null or (> 0 and <= MaxSshKeyBytes))
+            .OrderBy(u => u.Name, StringComparer.OrdinalIgnoreCase)
+            .Take(MaxSshKeys)
+            .ToList();
+        var keys = new List<HuduSshKey>();
+        foreach (var upload in candidates)
+        {
+            if (await DownloadKeyAsync(upload.Id, ct) is { } text)
+            {
+                keys.Add(new HuduSshKey(upload.Name, text));
+            }
+            else
+            {
+                logger.LogWarning("Allegato {UploadId} della credenziale {CredentialId} scartato: non è una chiave privata SSH leggibile", upload.Id, credentialId);
+            }
+        }
+
+        return keys;
+    }
+
+    /// <summary>Allegato di una credenziale (il tipo in Hudu è AssetPassword).</summary>
+    public static bool IsPasswordUpload(string? type) =>
+        string.Equals(type, "AssetPassword", StringComparison.OrdinalIgnoreCase) || string.Equals(type, "Password", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Nome da file di chiave privata: .pem, .key, .ppk, .openssh o id_* (non le chiavi pubbliche .pub).</summary>
+    public static bool LooksLikeKeyFile(string name)
+    {
+        var file = Path.GetFileName(name.Trim());
+        var extension = Path.GetExtension(file).ToLowerInvariant();
+        return extension is ".pem" or ".key" or ".ppk" or ".openssh"
+            || (file.StartsWith("id_", StringComparison.OrdinalIgnoreCase) && extension is not (".pub" or ".crt" or ".cer" or ".txt"));
+    }
+
+    /// <summary>Testo di una chiave privata (OpenSSH, PEM o PuTTY), non di una pubblica o di un certificato.</summary>
+    public static bool LooksLikePrivateKey(string text)
+    {
+        var trimmed = text.TrimStart('\uFEFF', ' ', '\r', '\n', '\t');
+        return (trimmed.StartsWith("-----BEGIN ", StringComparison.Ordinal) && trimmed.Contains("PRIVATE KEY-----", StringComparison.Ordinal))
+            || trimmed.StartsWith("PuTTY-User-Key-File-", StringComparison.Ordinal);
+    }
+
+    private async Task<IReadOnlyList<HuduUpload>> GetUploadsAsync(CancellationToken ct)
+    {
+        var source = settings.Hudu.BaseUrl ?? "";
+        await UploadsGate.WaitAsync(ct);
+        try
+        {
+            if (_uploads is { } cached && cached.Source == source && DateTimeOffset.UtcNow - cached.At < UploadsCacheTime)
+            {
+                return cached.Items;
+            }
+
+            var items = new List<HuduUpload>();
+            await foreach (var item in GetPagedAsync("uploads", "uploads", null, ct, pageSize: 1000))
+            {
+                var archived = item.TryGetProperty("archived_at", out var a) && a.ValueKind == JsonValueKind.String;
+                if (archived || GetInt(item, "id") is not { } id || GetString(item, "name") is not { Length: > 0 } name)
+                {
+                    continue;
+                }
+
+                var size = long.TryParse(GetString(item, "size"), NumberStyles.None, CultureInfo.InvariantCulture, out var bytes) ? bytes : (long?)null;
+                items.Add(new HuduUpload(id, name, size, GetString(item, "uploadable_type"), GetInt(item, "uploadable_id")));
+            }
+
+            _uploads = (source, DateTimeOffset.UtcNow, items);
+            return items;
+        }
+        finally
+        {
+            UploadsGate.Release();
+        }
+    }
+
+    /// <summary>
+    /// Contenuto di un allegato, se è una chiave privata. Hudu può rispondere con il file o con un redirect
+    /// verso l'archivio dei file: il redirect si segue a mano e la chiave API va solo all'indirizzo di Hudu.
+    /// </summary>
+    private async Task<string?> DownloadKeyAsync(int uploadId, CancellationToken ct)
+    {
+        var hudu = settings.Hudu;
+        var apiBase = BuildApiBase(hudu.BaseUrl!, environment.IsDevelopment());
+        var uri = new Uri(apiBase, $"uploads/{uploadId}?download=true");
+        var client = httpFactory.CreateClient(HttpClientName);
+        for (var hop = 0; hop < 4; hop++)
+        {
+            var toHudu = Uri.Compare(uri, apiBase, UriComponents.SchemeAndServer, UriFormat.Unescaped, StringComparison.OrdinalIgnoreCase) == 0;
+            using var request = new HttpRequestMessage(HttpMethod.Get, uri);
+            if (toHudu)
+            {
+                await ThrottleAsync(ct);
+                request.Headers.Add("x-api-key", hudu.ApiKey);
+            }
+
+            HttpResponseMessage response;
+            try
+            {
+                response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
+            }
+            catch (Exception ex) when (IsNetworkError(ex, ct))
+            {
+                logger.LogWarning("Allegato {UploadId} non scaricato: {Error}", uploadId, NetworkErrorText(ex));
+                return null;
+            }
+
+            using (response)
+            {
+                if ((int)response.StatusCode is >= 300 and < 400 && response.Headers.Location is { } location)
+                {
+                    var next = location.IsAbsoluteUri ? location : new Uri(uri, location);
+                    if (next.Scheme != Uri.UriSchemeHttps && !(environment.IsDevelopment() && next.Scheme == Uri.UriSchemeHttp))
+                    {
+                        return null;
+                    }
+
+                    uri = next;
+                    continue;
+                }
+
+                if (!response.IsSuccessStatusCode || response.Content.Headers.ContentLength is > MaxSshKeyBytes)
+                {
+                    logger.LogWarning("Allegato {UploadId}: Hudu ha risposto {Status}", uploadId, (int)response.StatusCode);
+                    return null;
+                }
+
+                var bytes = await ReadLimitedAsync(response.Content, MaxSshKeyBytes, ct);
+                if (bytes is null)
+                {
+                    return null;
+                }
+
+                var text = System.Text.Encoding.UTF8.GetString(bytes);
+                if (LooksLikePrivateKey(text))
+                {
+                    return text;
+                }
+
+                // Alcune versioni rispondono con i metadati e l'indirizzo del file: si segue quello (una volta).
+                if (toHudu && response.Content.Headers.ContentType?.MediaType == "application/json")
+                {
+                    try
+                    {
+                        using var doc = JsonDocument.Parse(bytes);
+                        var item = doc.RootElement.TryGetProperty("upload", out var inner) ? inner : doc.RootElement;
+                        if (AbsoluteUrl(GetString(item, "url")) is { } url && Uri.TryCreate(url, UriKind.Absolute, out var fileUri) && fileUri != uri)
+                        {
+                            uri = fileUri;
+                            continue;
+                        }
+                    }
+                    catch (JsonException)
+                    {
+                    }
+                }
+
+                return null;
+            }
+        }
+
+        return null;
+    }
+
+    private static async Task<byte[]?> ReadLimitedAsync(HttpContent content, int limit, CancellationToken ct)
+    {
+        await using var stream = await content.ReadAsStreamAsync(ct);
+        var buffer = new byte[limit + 1];
+        var total = 0;
+        int read;
+        while (total <= limit && (read = await stream.ReadAsync(buffer.AsMemory(total, buffer.Length - total), ct)) > 0)
+        {
+            total += read;
+        }
+
+        return total > limit ? null : buffer[..total];
+    }
+
     /// <summary>Prova di connessione per la pagina admin: restituisce il numero di layout.</summary>
     public async Task<int> TestAsync(CancellationToken ct)
     {
@@ -252,9 +455,9 @@ public sealed class HuduClient(IHttpClientFactory httpFactory, SettingsService s
 
     private async IAsyncEnumerable<JsonElement> GetPagedAsync(
         string path, string rootProperty, string? query,
-        [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
+        [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct, int? pageSize = null)
     {
-        var pageSize = settings.Hudu.PageSize;
+        pageSize ??= settings.Hudu.PageSize;
         string? firstIdOfPreviousPage = null;
         for (var page = 1; page <= 10_000; page++)
         {

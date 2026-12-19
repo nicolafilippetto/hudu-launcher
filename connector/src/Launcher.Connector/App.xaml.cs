@@ -24,6 +24,8 @@ public partial class App : Application
         base.OnStartup(e);
         DispatcherUnhandledException += OnUnhandledException;
         Log.Info($"Avvio, versione {ConnectorSettings.Version}");
+        AppTheme.Apply();
+        Core.Ssh.SshAgentClient.Default = Core.Ssh.SshAgentClient.ForPipe(ConnectorSettings.SshAgentPipe);
 
         // Link successivi dal browser, ricevuti dall'istanza già aperta. Si ascolta subito, prima di creare
         // la finestra: i messaggi arrivati durante l'avvio si consegnano appena l'avvio finisce.
