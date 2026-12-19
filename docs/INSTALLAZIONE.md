@@ -40,6 +40,8 @@ il portale a tutto il tenant.
 **Admin → API Keys → New API Key**
 - Nome descrittivo, es. `Launcher - connessioni - Prod`
 - **Password access: abilitato** (serve al momento della connessione)
+- La stessa chiave legge gli allegati (endpoint `uploads`, solo GET) per le chiavi SSH allegate alle
+  credenziali: file `.pem`, `.key`, `.ppk` o `id_*` caricati nella credenziale in Hudu
 - Se disponibile, limitare la chiave all'IP pubblico in uscita del server Docker
 - Niente permessi di scrittura o cancellazione
 - **Non** limitarla a un solo cliente: l'elenco delle relazioni (password *related* degli asset) non
@@ -456,7 +458,8 @@ Chiave `HKCU\Software\Policies\HuduLauncher` (o `HKLM\...` per tutto il PC):
 | `AutoStart` | Stringa | `1`: modalità in background sempre attiva (avvio all'accesso a Windows, accesso 365 e aggiornamenti preparati in anticipo); `0`: mai, il Launcher si apre solo dai link e si chiude con la finestra. Se manca, è attiva e il tecnico può spegnerla nelle impostazioni del Launcher |
 | `GitHubUpdates` | Stringa | `0`: un Launcher senza portale non si aggiorna dalle Release di GitHub (per esempio se le versioni si distribuiscono con Intune). Se manca, si aggiorna dalle Release del repository da cui è stato compilato, solo con il feed firmato dalla pipeline. Con il portale non conta: gli aggiornamenti arrivano sempre dal portale |
 | `QuickConnect` | Stringa | `0`: niente connessione rapida (indirizzo o porta seriale scritti dal tecnico, senza portale): le connessioni partono solo dal portale. Spegne anche le connessioni locali salvate. Se manca, è disponibile |
-| `LocalPasswords` | Stringa | `0`: nelle connessioni locali salvate le password non si possono ricordare (si chiedono a ogni connessione) né esportare o importare. Se manca, il tecnico può salvarle, cifrate con DPAPI per il suo utente di Windows o con la chiave del portale |
+| `LocalPasswords` | Stringa | `0`: nelle connessioni locali salvate le password e le chiavi SSH non si possono ricordare (si chiedono a ogni connessione; per le chiavi resta l'agent SSH) né esportare o importare. Se manca, il tecnico può salvarle, cifrate con DPAPI per il suo utente di Windows o con la chiave del portale |
+| `SshAgentPipe` | Stringa | Nome della named pipe dell'agent SSH per l'accesso con chiave (lettere, cifre, `-`, `_`, `.`). Se manca, `openssh-ssh-agent`: quella del servizio "OpenSSH Authentication Agent" di Windows, usata anche da 1Password, Bitwarden e KeePassXC |
 | `LocalPasswordsPortal` | Stringa | `1`: le password delle connessioni locali si salvano cifrate con la chiave del portale (valgono su tutti i PC dell'utente; servono il portale in https, l'accesso Microsoft 365 e le credenziali personali attive); `0`: sempre con Windows (DPAPI). Se manca, sceglie il tecnico nelle Impostazioni (predefinito: Windows) |
 
 ### Niente richiesta "Aprire hudulauncher?" nel browser

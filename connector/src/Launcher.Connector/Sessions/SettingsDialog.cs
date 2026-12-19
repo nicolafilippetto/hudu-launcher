@@ -6,8 +6,8 @@ using Launcher.Connector.Services;
 namespace Launcher.Connector.Sessions;
 
 /// <summary>
-/// Impostazioni del Launcher: indirizzo del portale, avvio all'accesso a Windows, cifratura delle password
-/// delle connessioni locali, WinBox e tnsnames.ora.
+/// Impostazioni del Launcher: indirizzo del portale, tema, avvio all'accesso a Windows, cifratura delle
+/// password delle connessioni locali, WinBox e tnsnames.ora.
 /// </summary>
 public static class SettingsDialog
 {
@@ -60,6 +60,13 @@ public static class SettingsDialog
             IsEnabled = !passwordsPolicy && (portalReady || ConnectorSettings.LocalPasswordsPortal),
             Margin = new Thickness(0, 4, 0, 0),
         };
+        var theme = new ComboBox { Margin = new Thickness(0, 4, 0, 0) };
+        foreach (var (choice, label) in new[] { (ThemeChoice.System, "Come Windows"), (ThemeChoice.Light, "Chiaro"), (ThemeChoice.Dark, "Scuro") })
+        {
+            theme.Items.Add(new ComboBoxItem { Content = label, Tag = choice });
+        }
+
+        theme.SelectedItem = theme.Items.Cast<ComboBoxItem>().First(i => (ThemeChoice)i.Tag == AppTheme.Choice);
         var save = new Button { Content = "Salva", IsDefault = true, Padding = new Thickness(16, 4, 16, 4), Margin = new Thickness(0, 0, 8, 0) };
         var cancel = new Button { Content = "Annulla", IsCancel = true, Padding = new Thickness(16, 4, 16, 4) };
 
@@ -73,6 +80,11 @@ public static class SettingsDialog
                 {
                     var normalized = PortalClient.ValidatePortalUrl(url.Text).ToString().TrimEnd('/');
                     ConnectorSettings.SavePortalUrl(normalized);
+                }
+
+                if ((theme.SelectedItem as ComboBoxItem)?.Tag is ThemeChoice chosen && chosen != AppTheme.Choice)
+                {
+                    AppTheme.Save(chosen);
                 }
 
                 if (autoStartPolicy is null && autoStart.IsChecked != AutoStart.IsWanted)
@@ -108,6 +120,8 @@ public static class SettingsDialog
             Margin = new Thickness(0, 0, 0, 10),
         });
         panel.Children.Add(error);
+        panel.Children.Add(new TextBlock { Text = "Tema", FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 4, 0, 0) });
+        panel.Children.Add(theme);
         panel.Children.Add(autoStart);
         panel.Children.Add(new TextBlock
         {

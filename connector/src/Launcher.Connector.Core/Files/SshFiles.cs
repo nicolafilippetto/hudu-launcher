@@ -4,29 +4,61 @@ using Renci.SshNet.Common;
 
 namespace Launcher.Connector.Core.Files;
 
-/// <summary>Server SSH da raggiungere: indirizzo (o tunnel), utente, password e verifica della chiave.</summary>
-public sealed record SshTarget(string Host, int Port, string User, string Password, Func<string, bool> TrustHostKey);
+/// <summary>
+/// Server SSH da raggiungere: indirizzo (o tunnel), utente, password e verifica della chiave del server. Con
+/// <paramref name="Key"/> l'accesso prova prima la chiave (salvata, del portale, dell'agent o un file); la
+/// password, se c'è, resta come seconda possibilità e per sudo.
+/// </summary>
+public sealed record SshTarget(string Host, int Port, string User, string Password, Func<string, bool> TrustHostKey, Ssh.SshKeyCredential? Key = null)
+{
+    public override string ToString() => $"SshTarget {{ Host = {Host}, Port = {Port}, User = {User} }}";
+}
 
-/// <summary>Accesso SSH come nel terminale: password, oppure domande e risposte (keyboard-interactive).</summary>
+/// <summary>
+/// Accesso SSH come nel terminale: chiave privata (se indicata), password, oppure domande e risposte
+/// (keyboard-interactive). <see cref="Ssh.SshKeyException"/> o <see cref="Ssh.SshAgentException"/> se la
+/// chiave non si apre o l'agent non risponde.
+/// </summary>
 public static class SshLogin
 {
-    public static Renci.SshNet.ConnectionInfo Create(SshTarget target, Action<string?>? notice = null)
+    /// <summary>
+    /// Apre la chiave (o chiede all'agent le sue) fuori dal thread dell'interfaccia: l'agent è una pipe e può
+    /// far attendere qualche secondo. Null se l'accesso non usa chiavi.
+    /// </summary>
+    public static Task<IReadOnlyList<IPrivateKeySource>?> KeysAsync(SshTarget target, CancellationToken ct) =>
+        target.Key is { } key
+            ? Task.Run<IReadOnlyList<IPrivateKeySource>?>(() => Ssh.SshKeys.Sources(key), ct)
+            : Task.FromResult<IReadOnlyList<IPrivateKeySource>?>(null);
+
+    /// <param name="keys">Chiavi già aperte con <see cref="KeysAsync"/>; se mancano si aprono qui.</param>
+    public static Renci.SshNet.ConnectionInfo Create(SshTarget target, Action<string?>? notice = null, IReadOnlyList<IPrivateKeySource>? keys = null)
     {
-        var keyboard = new KeyboardInteractiveAuthenticationMethod(target.User);
-        keyboard.AuthenticationPrompt += (_, e) =>
+        var methods = new List<AuthenticationMethod>();
+        if (target.Key is { } key)
         {
-            notice?.Invoke(e.Instruction);
-            foreach (var prompt in e.Prompts)
+            methods.Add(new PrivateKeyAuthenticationMethod(target.User, [.. keys ?? Ssh.SshKeys.Sources(key)]));
+        }
+
+        if (target.Key is null || target.Password.Length > 0)
+        {
+            var keyboard = new KeyboardInteractiveAuthenticationMethod(target.User);
+            keyboard.AuthenticationPrompt += (_, e) =>
             {
-                notice?.Invoke(ServerNotice.BeforePrompt(prompt.Request));
-                if (prompt.Request.Contains("password", StringComparison.OrdinalIgnoreCase))
+                notice?.Invoke(e.Instruction);
+                foreach (var prompt in e.Prompts)
                 {
-                    prompt.Response = target.Password;
+                    notice?.Invoke(ServerNotice.BeforePrompt(prompt.Request));
+                    if (prompt.Request.Contains("password", StringComparison.OrdinalIgnoreCase))
+                    {
+                        prompt.Response = target.Password;
+                    }
                 }
-            }
-        };
-        var connection = new Renci.SshNet.ConnectionInfo(target.Host, target.Port, target.User,
-            new PasswordAuthenticationMethod(target.User, target.Password), keyboard)
+            };
+            methods.Add(new PasswordAuthenticationMethod(target.User, target.Password));
+            methods.Add(keyboard);
+        }
+
+        var connection = new Renci.SshNet.ConnectionInfo(target.Host, target.Port, target.User, [.. methods])
         {
             Timeout = TimeSpan.FromSeconds(20),
         };
@@ -41,6 +73,8 @@ public static class SshLogin
     /// <summary>Errori di collegamento SSH come messaggi per il tecnico.</summary>
     public static Exception Describe(Exception ex, SshTarget target) => ex switch
     {
+        Ssh.SshKeyException or Ssh.SshAgentException => new RemoteFilesException(ex.Message, ex),
+        SshAuthenticationException when target.Key is not null => new RemoteFilesException("Chiave SSH rifiutata dal server.", ex),
         SshAuthenticationException => new RemoteFilesException("Credenziali rifiutate dal server.", ex),
         SshConnectionException { DisconnectReason: Renci.SshNet.Messages.Transport.DisconnectReason.HostKeyNotVerifiable } =>
             new RemoteFilesException("Connessione annullata: chiave del server non accettata.", ex),
@@ -63,6 +97,7 @@ public abstract class SshFiles(SshTarget target) : IRemoteFiles
 {
     private readonly SemaphoreSlim _commandsGate = new(1, 1);
     private SshClient? _commands;
+    private IReadOnlyList<IPrivateKeySource>? _keys;
 
     protected SshTarget Target => target;
 
@@ -75,6 +110,12 @@ public abstract class SshFiles(SshTarget target) : IRemoteFiles
     public virtual bool CanChangePermissions => true;
 
     public virtual bool CanElevate => true;
+
+    /// <summary>
+    /// Password per sudo: quella dell'accesso. Con l'accesso a chiave è vuota (sudo senza password, oppure la
+    /// chiede la scheda prima di attivare Amministratore); resta solo in memoria.
+    /// </summary>
+    public string SudoPassword { get; set; } = target.Password;
 
     public bool Elevated { get; set; }
 
@@ -99,7 +140,25 @@ public abstract class SshFiles(SshTarget target) : IRemoteFiles
     /// <summary>Carica senza sudo: lo usa anche il caricamento con sudo, verso la cartella temporanea.</summary>
     protected abstract Task UploadAsUserAsync(Stream source, string path, Action<long>? progress, CancellationToken ct);
 
-    protected SshClient NewClient() => new(SshLogin.Create(target));
+    protected async Task<SshClient> NewClientAsync(CancellationToken ct) => new(await LoginAsync(ct));
+
+    /// <summary>Accesso per un nuovo collegamento: le chiavi si aprono una volta sola per la scheda.</summary>
+    protected async Task<Renci.SshNet.ConnectionInfo> LoginAsync(CancellationToken ct)
+    {
+        try
+        {
+            if (target.Key is not null && _keys is null)
+            {
+                _keys = await SshLogin.KeysAsync(target, ct);
+            }
+
+            return SshLogin.Create(target, keys: _keys);
+        }
+        catch (Exception ex) when (ex is Ssh.SshKeyException or Ssh.SshAgentException)
+        {
+            throw SshLogin.Describe(ex, target);
+        }
+    }
 
     protected async Task<T> ConnectClientAsync<T>(T client, CancellationToken ct)
         where T : BaseClient
@@ -110,7 +169,7 @@ public abstract class SshFiles(SshTarget target) : IRemoteFiles
             await client.ConnectAsync(ct);
             return client;
         }
-        catch (Exception ex) when (ex is SshException or System.Net.Sockets.SocketException)
+        catch (Exception ex) when (ex is SshException or System.Net.Sockets.SocketException or Ssh.SshAgentException or Ssh.SshKeyException)
         {
             client.Dispose();
             throw SshLogin.Describe(ex, target);
@@ -128,7 +187,7 @@ public abstract class SshFiles(SshTarget target) : IRemoteFiles
             }
 
             _commands?.Dispose();
-            _commands = await ConnectClientAsync(NewClient(), ct);
+            _commands = await ConnectClientAsync(await NewClientAsync(ct), ct);
             return _commands;
         }
         finally
@@ -149,7 +208,7 @@ public abstract class SshFiles(SshTarget target) : IRemoteFiles
         {
             if (sudo)
             {
-                await input.WriteAsync(Encoding.UTF8.GetBytes(target.Password + "\n"), ct);
+                await input.WriteAsync(Encoding.UTF8.GetBytes(SudoPassword + "\n"), ct);
             }
         }
 

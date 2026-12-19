@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Windows.Threading;
 using Launcher.Connector.Core;
 using Launcher.Connector.Core.Local;
+using Launcher.Connector.Core.Ssh;
 
 namespace Launcher.Connector.Services;
 
@@ -194,8 +195,12 @@ public sealed class LocalConnectionStore(string path, LocalSecrets secrets)
     /// </summary>
     public async Task<(ConnectionInfo Info, string? Problem)> ToConnectionInfoAsync(LocalConnection connection, CancellationToken ct)
     {
-        var opened = await secrets.UnprotectAsync([connection], ct);
+        // Password e chiave insieme: con la chiave del portale la si chiede una volta sola.
+        var keyId = LocalConnection.KeySecretId(connection.Id);
+        var opened = await secrets.UnprotectSecretsAsync(
+            [(connection.Id, connection.Password, "password"), (keyId, connection.KeySource == SshKeySource.Stored ? connection.PrivateKey : null, "chiave SSH")], ct);
         opened.Passwords.TryGetValue(connection.Id, out var password);
-        return (connection.ToConnectionInfo(password, Book.PathOf(connection.FolderId)), opened.Problem);
+        var key = opened.Passwords.TryGetValue(keyId, out var keyText) ? SshKeyMaterial.Parse(keyText) : null;
+        return (connection.ToConnectionInfo(password, Book.PathOf(connection.FolderId), key), opened.Problem);
     }
 }

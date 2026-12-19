@@ -7,6 +7,9 @@ namespace Launcher.Connector.Services;
 /// <summary>Password decifrate per un gruppo di connessioni; <see cref="Problem"/> spiega quelle che non si leggono.</summary>
 public sealed record LocalPasswords(IReadOnlyDictionary<Guid, string> Passwords, IReadOnlyList<Guid> Unreadable, string? Problem);
 
+/// <summary>Password e chiavi SSH decifrate per l'esportazione, per Id della connessione; <see cref="Unreadable"/> quante non si leggono.</summary>
+public sealed record LocalSecretsOpened(IReadOnlyDictionary<Guid, string> Passwords, IReadOnlyDictionary<Guid, string> Keys, int Unreadable, string? Problem);
+
 /// <summary>
 /// Password delle connessioni locali: cifrate con Windows (DPAPI, solo questo PC) o con la chiave del portale
 /// (tutti i PC del tecnico, con il suo accesso 365). Il modo vale per i salvataggi nuovi; ogni password si
@@ -97,37 +100,89 @@ public sealed class LocalSecrets(ISecretProtector windows, ConnectionWorkflow wo
     }
 
     /// <summary>Decifra le password salvate; quelle che non si leggono finiscono in <see cref="LocalPasswords.Unreadable"/>.</summary>
-    public async Task<LocalPasswords> UnprotectAsync(IEnumerable<LocalConnection> connections, CancellationToken ct)
+    public Task<LocalPasswords> UnprotectAsync(IEnumerable<LocalConnection> connections, CancellationToken ct) =>
+        UnprotectSecretsAsync(connections.Select(c => (c.Id, c.Password, "password")), ct);
+
+    /// <summary>
+    /// Password e chiavi SSH importate insieme (per l'esportazione): la chiave del portale si chiede una volta.
+    /// <see cref="LocalSecretsOpened.Keys"/> è per Id della connessione.
+    /// </summary>
+    public async Task<LocalSecretsOpened> UnprotectAllAsync(IReadOnlyCollection<LocalConnection> connections, CancellationToken ct)
+    {
+        var withKey = connections.Where(c => c.KeySource == Core.Ssh.SshKeySource.Stored && c.HasPrivateKey).ToList();
+        var byKey = withKey.ToDictionary(c => LocalConnection.KeySecretId(c.Id), c => c.Id);
+        var opened = await UnprotectSecretsAsync(
+            connections.Select(c => (c.Id, c.Password, "password")).Concat(withKey.Select(c => (LocalConnection.KeySecretId(c.Id), c.PrivateKey, "chiave SSH"))), ct);
+        return new LocalSecretsOpened(
+            opened.Passwords.Where(p => !byKey.ContainsKey(p.Key)).ToDictionary(),
+            opened.Passwords.Where(p => byKey.ContainsKey(p.Key)).ToDictionary(p => byKey[p.Key], p => p.Value),
+            opened.Unreadable.Count,
+            opened.Problem);
+    }
+
+    /// <summary>
+    /// Cifra password e chiavi SSH di connessioni nuove (importazione) in una volta sola; chiavi e password
+    /// restano per Id della connessione. Eccezione <see cref="PortalException"/> se la chiave del portale non arriva.
+    /// </summary>
+    public async Task<(IReadOnlyDictionary<Guid, string> Passwords, IReadOnlyDictionary<Guid, string> Keys)> ProtectAllAsync(
+        IReadOnlyDictionary<Guid, string> passwords, IReadOnlyDictionary<Guid, string> keys, CancellationToken ct)
+    {
+        var byKey = keys.Keys.ToDictionary(LocalConnection.KeySecretId, id => id);
+        var all = passwords.Concat(keys.Select(k => KeyValuePair.Create(LocalConnection.KeySecretId(k.Key), k.Value))).ToDictionary();
+        var done = await ProtectAsync(all, ct);
+        return (done.Where(p => !byKey.ContainsKey(p.Key)).ToDictionary(),
+            done.Where(p => byKey.ContainsKey(p.Key)).ToDictionary(p => byKey[p.Key], p => p.Value));
+    }
+
+    /// <summary>
+    /// Decifra le chiavi SSH importate nelle connessioni: il risultato è per Id della connessione (testo di
+    /// <see cref="Core.Ssh.SshKeyMaterial.Serialize"/>).
+    /// </summary>
+    public async Task<LocalPasswords> UnprotectKeysAsync(IEnumerable<LocalConnection> connections, CancellationToken ct)
+    {
+        var withKey = connections.Where(c => c.HasPrivateKey).ToList();
+        var byKey = withKey.ToDictionary(c => LocalConnection.KeySecretId(c.Id), c => c.Id);
+        var opened = await UnprotectSecretsAsync(withKey.Select(c => (LocalConnection.KeySecretId(c.Id), c.PrivateKey, "chiave SSH")), ct);
+        return new LocalPasswords(opened.Passwords.ToDictionary(p => byKey[p.Key], p => p.Value), [.. opened.Unreadable.Select(id => byKey[id])], opened.Problem);
+    }
+
+    /// <summary>
+    /// Decifra segreti salvati (Id con cui sono cifrati, testo salvato, nome per i messaggi: "password",
+    /// "chiave SSH"). Tutti insieme: la chiave del portale, se serve, si chiede una volta sola.
+    /// </summary>
+    public async Task<LocalPasswords> UnprotectSecretsAsync(IEnumerable<(Guid Id, string? Stored, string Noun)> items, CancellationToken ct)
     {
         var passwords = new Dictionary<Guid, string>();
         var unreadable = new List<Guid>();
         var portal = new List<(Guid Id, IReadOnlyList<string> Copies)>();
-        foreach (var connection in connections)
+        var nouns = new Dictionary<Guid, string>();
+        foreach (var (id, stored, noun) in items)
         {
-            var copies = LocalPasswordCopies.Split(connection.Password);
+            var copies = LocalPasswordCopies.Split(stored);
             if (copies.Count == 0)
             {
                 continue;
             }
 
             // Prima le copie di Windows (senza rete); il portale solo se nessuna si apre qui.
-            var context = connection.Id.ToString();
+            nouns[id] = noun;
+            var context = id.ToString();
             if (copies.Where(c => !IsPortal(c)).Select(c => windows.Unprotect(c, context)).FirstOrDefault(p => p is not null) is { } password)
             {
-                passwords[connection.Id] = password;
+                passwords[id] = password;
             }
             else if (copies.Any(IsPortal))
             {
-                portal.Add((connection.Id, [.. copies.Where(IsPortal)]));
+                portal.Add((id, [.. copies.Where(IsPortal)]));
             }
             else
             {
-                unreadable.Add(connection.Id);
+                unreadable.Add(id);
             }
         }
 
         string? problem = unreadable.Count > 0
-            ? "La password salvata è di un altro PC: riscrivila in Modifica per usarla anche qui."
+            ? $"La {nouns[unreadable[0]]} salvata è di un altro PC: riscrivila in Modifica per usarla anche qui."
             : null;
         if (portal.Count > 0)
         {
@@ -144,7 +199,7 @@ public sealed class LocalSecrets(ISecretProtector windows, ConnectionWorkflow wo
                     else
                     {
                         unreadable.Add(id);
-                        problem ??= "Una password salvata con il portale non si apre: è di un altro utente o di un altro portale.";
+                        problem ??= $"Una {nouns[id]} salvata con il portale non si apre: è di un altro utente o di un altro portale.";
                     }
                 }
             }

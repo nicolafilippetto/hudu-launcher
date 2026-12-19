@@ -4,6 +4,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using Launcher.Connector.Core;
 using Launcher.Connector.Core.Local;
+using Launcher.Connector.Core.Ssh;
 using Launcher.Connector.Services;
 
 namespace Launcher.Connector.Sessions;
@@ -898,7 +899,9 @@ public sealed class LocalConnectionsPanel : Border
         }
 
         var what = folder is null ? "Tutte le connessioni" : $"Cartella \"{_store.Book.PathOf(folder)}\"";
-        var withPassword = ConnectorSettings.LocalPasswordsAllowed ? selected.Connections.Count(c => c.HasPassword) : 0;
+        var withPassword = ConnectorSettings.LocalPasswordsAllowed
+            ? selected.Connections.Count(c => c.HasPassword || (c.KeySource == SshKeySource.Stored && c.HasPrivateKey))
+            : 0;
         if (LocalExportDialogs.AskExport(owner, what, selected.Connections.Count, withPassword) is not { } choice)
         {
             return;
@@ -922,26 +925,28 @@ public sealed class LocalConnectionsPanel : Border
         try
         {
             IReadOnlyDictionary<Guid, string>? passwords = null;
+            IReadOnlyDictionary<Guid, string>? keys = null;
             if (choice.IncludePasswords)
             {
-                var opened = await _store.Secrets.UnprotectAsync(selected.Connections, CancellationToken.None);
-                if (opened.Unreadable.Count > 0 && !Dialogs.Confirm(owner, "Esportazione",
-                        $"{opened.Unreadable.Count} password non si leggono su questo PC e non saranno nel file. Esportare lo stesso?",
+                var opened = await _store.Secrets.UnprotectAllAsync(selected.Connections, CancellationToken.None);
+                if (opened.Unreadable > 0 && !Dialogs.Confirm(owner, "Esportazione",
+                        $"{opened.Unreadable} tra password e chiavi SSH non si leggono su questo PC e non saranno nel file. Esportare lo stesso?",
                         "Esporta", kind: DialogKind.Warning))
                 {
                     return;
                 }
 
                 passwords = opened.Passwords;
+                keys = opened.Keys;
             }
 
             // La derivazione della chiave dalla frase è lenta di proposito: fuori dal thread della finestra.
-            var text = await Task.Run(() => LocalConnectionExport.Create(selected, passwords, choice.Passphrase));
+            var text = await Task.Run(() => LocalConnectionExport.Create(selected, passwords, choice.Passphrase, keys: keys));
             await File.WriteAllTextAsync(save.FileName, text);
-            Log.Info($"Connessioni locali esportate: {selected.Connections.Count}" + (passwords is null ? " senza password" : $", {passwords.Count} password cifrate con frase"));
+            var secretsNote = passwords is null ? "" : $" Con {passwords.Count} password" + (keys is { Count: > 0 } ? $" e {keys.Count} chiavi SSH" : "") + ", cifrate con la frase.";
+            Log.Info($"Connessioni locali esportate: {selected.Connections.Count}" + (passwords is null ? " senza password" : $", {passwords.Count} password e {keys?.Count ?? 0} chiavi SSH cifrate con frase"));
             Dialogs.Show(owner, "Esportazione completata",
-                $"Esportate {selected.Connections.Count} connessioni in {Path.GetFileName(save.FileName)}." +
-                (passwords is null ? "" : $" Con {passwords.Count} password, cifrate con la frase."));
+                $"Esportate {selected.Connections.Count} connessioni in {Path.GetFileName(save.FileName)}." + secretsNote);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or LocalExportException or PortalException)
         {
@@ -1032,33 +1037,42 @@ public sealed class LocalConnectionsPanel : Border
 
             var result = LocalConnectionExport.Import(LocalConnectionBook.Empty, content, LocalConnectionExport.ContainerName(DateTime.Now));
             IReadOnlyDictionary<Guid, string> protectedPasswords = new Dictionary<Guid, string>();
+            IReadOnlyDictionary<Guid, string> protectedKeys = new Dictionary<Guid, string>();
             var passwordNote = "";
-            if (result.Passwords.Count > 0 && !ConnectorSettings.LocalPasswordsAllowed)
+            var secretCount = result.Passwords.Count + result.Keys.Count;
+            if (secretCount > 0 && !ConnectorSettings.LocalPasswordsAllowed)
             {
-                passwordNote = " Password non importate: l'amministratore non permette di salvarle.";
+                passwordNote = " Password e chiavi SSH non importate: l'amministratore non permette di salvarle.";
             }
-            else if (result.Passwords.Count > 0)
+            else if (secretCount > 0)
             {
                 try
                 {
-                    protectedPasswords = await _store.Secrets.ProtectAsync(result.Passwords, CancellationToken.None);
-                    passwordNote = $" Con {protectedPasswords.Count} password.";
+                    (protectedPasswords, protectedKeys) = await _store.Secrets.ProtectAllAsync(result.Passwords, result.Keys, CancellationToken.None);
+                    passwordNote = $" Con {protectedPasswords.Count} password" + (protectedKeys.Count > 0 ? $" e {protectedKeys.Count} chiavi SSH." : ".");
                 }
                 catch (PortalException ex)
                 {
-                    if (!Dialogs.Confirm(owner, "Importazione", $"Le password non si possono cifrare ({ex.Message}). Importare le connessioni senza password?",
+                    if (!Dialogs.Confirm(owner, "Importazione", $"Le password non si possono cifrare ({ex.Message}). Importare le connessioni senza password e chiavi?",
                             "Importa senza password", kind: DialogKind.Warning))
                     {
                         return;
                     }
 
-                    passwordNote = " Le password non sono state importate.";
+                    passwordNote = " Password e chiavi SSH non sono state importate.";
                 }
             }
 
             var imported = result.Book with
             {
-                Connections = [.. result.Book.Connections.Select(c => protectedPasswords.TryGetValue(c.Id, out var stored) ? c with { Password = stored } : c)],
+                Connections =
+                [
+                    .. result.Book.Connections.Select(c => c with
+                    {
+                        Password = protectedPasswords.TryGetValue(c.Id, out var stored) ? stored : c.Password,
+                        PrivateKey = protectedKeys.TryGetValue(c.Id, out var key) ? key : c.PrivateKey,
+                    }),
+                ],
             };
             if (TryUpdate(book => LocalConnectionExport.AddTo(book, imported)))
             {

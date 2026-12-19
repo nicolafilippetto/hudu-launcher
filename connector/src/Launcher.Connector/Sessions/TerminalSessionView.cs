@@ -246,7 +246,8 @@ public sealed class TerminalSessionView : ISessionView
         core.Navigate($"https://{VirtualHost}/index.html");
 
         _size = await _ready.Task.WaitAsync(TimeSpan.FromSeconds(20));
-        PostJson(new { type = "theme", dark = IsDarkTheme() });
+        PostTheme();
+        AppTheme.Changed += PostTheme;
         if (_info.Terminal is { Highlight: true, Rules: { Count: > 0 } rules })
         {
             // Regole di colore scritte dagli admin nel portale: applicate da terminal.js.
@@ -585,7 +586,7 @@ public sealed class TerminalSessionView : ISessionView
         }
 
         var root = Root;
-        var login = (connection.User, connection.Password);
+        var login = (connection.User, connection.Password, connection.Key);
         (Window.GetWindow(_root) as ITabHost)?.OpenLinked(root, "files", "File", () =>
             new FileSessionView(_info, _endpoint, _knownHosts, ConnectionProtocol.Sftp, login), "\uE8B7");
     }
@@ -678,14 +679,11 @@ public sealed class TerminalSessionView : ISessionView
 
     private void PostJson(object message) => _web.CoreWebView2?.PostWebMessageAsJson(JsonSerializer.Serialize(message));
 
-    private static bool IsDarkTheme()
-    {
-        using var key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
-        return key?.GetValue("AppsUseLightTheme") is int value && value == 0;
-    }
+    private void PostTheme() => PostJson(new { type = "theme", dark = AppTheme.IsDark });
 
     public ValueTask DisposeAsync()
     {
+        AppTheme.Changed -= PostTheme;
         if (_tunnels is not null)
         {
             _tunnels.Restarted -= OnTunnelsRestarted;

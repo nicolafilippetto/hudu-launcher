@@ -17,7 +17,21 @@ public sealed record GatewayInfo(string Id, string? Password, string? ClientPath
 public sealed record TargetInfo(string Host, int Port);
 
 /// <param name="Otp">Codice OTP del momento (calcolato dal portale dal segreto in Hudu), solo per l'accesso web.</param>
-public sealed record CredentialInfo(string? Username, string? Password, string? Otp = null, int? OtpSecondsLeft = null);
+/// <param name="SshKeys">Chiavi private allegate alla credenziale in Hudu (SSH, SFTP, SCP), solo in memoria.</param>
+public sealed record CredentialInfo(string? Username, string? Password, string? Otp = null, int? OtpSecondsLeft = null, IReadOnlyList<PortalSshKey>? SshKeys = null)
+{
+    /// <summary>Chiave scelta per l'accesso SSH (salvata nella connessione locale, dell'agent o del portale): mai in JSON.</summary>
+    [JsonIgnore]
+    public Ssh.SshKeyCredential? SshKey { get; init; }
+
+    public override string ToString() => $"CredentialInfo {{ Username = {Username} }}";
+}
+
+/// <summary>File di chiave privata allegato alla credenziale in Hudu.</summary>
+public sealed record PortalSshKey(string Name, string PrivateKey)
+{
+    public override string ToString() => $"PortalSshKey {{ Name = {Name} }}";
+}
 
 /// <summary>
 /// Opzioni di Desktop remoto decise nel portale (predefiniti dell'admin + eventuali override dell'asset).

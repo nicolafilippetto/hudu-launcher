@@ -47,6 +47,14 @@ Ogni connessione, e ogni credenziale consegnata, finisce nel registro accessi de
   prompt degli apparati di rete) e verifica delle chiavi host. Il banner del server e gli avvisi
   dell'accesso (per esempio la password in scadenza) compaiono colorati all'inizio del terminale.
   Ctrl+W arriva al server (cancella la parola); la scheda del terminale si chiude con Ctrl+Maiusc+W.
+- **Accesso SSH con chiave** (SSH, SFTP e SCP), in tre modi: la chiave **allegata in Hudu** alla
+  credenziale (file `.pem`, `.key`, `.ppk` o `id_*`; se ce n'è più d'una si sceglie quale usare, e una
+  chiave protetta si apre con la password della credenziale); l'**agent SSH di Windows**, usato anche da
+  1Password, Bitwarden e KeePassXC, che tiene le chiavi e firma per il Launcher; oppure un **file di
+  chiave**: nella connessione rapida si legge dal disco al collegamento, senza copiarlo, e nelle
+  connessioni salvate si importa cifrato come le password (ed esce solo nell'esportazione protetta da
+  frase). Formati OpenSSH, PEM e PuTTY; ED25519, RSA (con firme SHA-2) ed ECDSA. Se la chiave non
+  passa, il Launcher chiede la password.
 - **Sessioni tmux e screen** dal pulsante Sessioni del terminale SSH: elenco delle sessioni sul
   server, nuove sessioni e chiusura. Ogni sessione si apre in una scheda collegata, sullo stesso
   collegamento SSH; chiudendo la scheda la sessione resta attiva sul server e si riaggancia.
@@ -127,7 +135,7 @@ Ogni connessione, e ogni credenziale consegnata, finisce nel registro accessi de
   l'avvio, carica e rilascia i componenti lenti al primo uso (WebView2, Desktop remoto, SSH), senza
   mostrare nulla.
 - Il Launcher ricorda posizione e dimensione della finestra (anche ingrandita) tra un riavvio e l'altro.
-- Tema chiaro e scuro, interfaccia in italiano.
+- Tema chiaro, scuro o come Windows (nelle Impostazioni), interfaccia in italiano.
 
 ## Sicurezza in breve
 
@@ -139,6 +147,8 @@ Ogni connessione, e ogni credenziale consegnata, finisce nel registro accessi de
   chiaro; nei file esportati le password ci sono solo se lo si sceglie, e allora tutto il file è cifrato
   (AES-256-GCM, chiave dalla frase con PBKDF2-SHA256 a 600.000 passaggi). Gli amministratori
   possono spegnere tutto (`QuickConnect = 0`) o solo il salvataggio delle password (`LocalPasswords = 0`).
+  Le chiavi SSH importate nelle connessioni seguono le stesse regole delle password; quelle allegate in
+  Hudu si leggono al collegamento, solo per i Launcher che le usano, e non finiscono nella cache offline.
 - Le password non vengono salvate: si leggono al momento della connessione (per le pagine web solo
   quella scelta, al clic su Accesso) e non si possono copiare né dal portale né dal Launcher.
 - Ogni nuovo utente Microsoft 365 va approvato da un amministratore; gli utenti sono riconosciuti

@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Launcher.Connector.Core.Serial;
+using Launcher.Connector.Core.Ssh;
 
 namespace Launcher.Connector.Core.Local;
 
@@ -70,6 +71,10 @@ public sealed record LocalFolder(Guid Id, string Name, Guid? ParentId = null, bo
 /// Connessione salvata sul PC del tecnico, senza portale. <paramref name="Address"/> è come lo si scrive nella
 /// connessione rapida (nome, IP, host:porta o indirizzo web; per la seriale il nome della porta).
 /// <paramref name="Password"/> è sempre cifrata (vedi <see cref="ISecretProtector"/>), mai in chiaro.
+/// Per SSH, SFTP e SCP <paramref name="KeySource"/> sceglie l'accesso con chiave: quella importata
+/// (<paramref name="PrivateKey"/>, cifrata come la password, con la sua passphrase) o una dell'agent SSH
+/// (<paramref name="KeyFingerprint"/>, o tutte se manca). <paramref name="KeyLabel"/> la descrive (tipo,
+/// impronta, commento): è pubblica.
 /// </summary>
 public sealed record LocalConnection(
     Guid Id,
@@ -82,9 +87,30 @@ public sealed record LocalConnection(
     string? Password = null,
     SerialOptions? Serial = null,
     string? Notes = null,
-    DateTimeOffset? LastUsedAt = null)
+    DateTimeOffset? LastUsedAt = null,
+    SshKeySource? KeySource = null,
+    string? PrivateKey = null,
+    string? KeyFingerprint = null,
+    string? KeyLabel = null)
 {
+    public const int MaxKeyLabel = 300;
+
     public bool HasPassword => !string.IsNullOrEmpty(Password);
+
+    public bool HasPrivateKey => !string.IsNullOrEmpty(PrivateKey);
+
+    /// <summary>Protocolli che possono accedere con una chiave SSH.</summary>
+    public static bool SupportsKeys(ConnectionProtocol protocol) => protocol is ConnectionProtocol.Ssh or ConnectionProtocol.Sftp or ConnectionProtocol.Scp;
+
+    /// <summary>
+    /// Identificativo con cui si cifra la chiave della connessione: diverso da quello della password, così una
+    /// password cifrata copiata al posto della chiave (o viceversa) non si apre.
+    /// </summary>
+    public static Guid KeySecretId(Guid connection)
+    {
+        var hash = SHA256.HashData(Encoding.UTF8.GetBytes("hudu-launcher-ssh-key|" + connection.ToString("D")));
+        return new Guid(hash.AsSpan(0, 16));
+    }
 
     /// <summary>Indirizzo da mostrare: "server.example.com:2222", "COM5 9600 8N1".</summary>
     public string Display => Protocol == ConnectionProtocol.Serial && Serial is { } serial
@@ -109,6 +135,22 @@ public sealed record LocalConnection(
             return "Le note sono troppo lunghe.";
         }
 
+        if (KeySource is not null && !SupportsKeys(Protocol))
+        {
+            return "La chiave SSH vale solo per SSH, SFTP e SCP.";
+        }
+
+        if (KeySource is { } source && (!Enum.IsDefined(source) || source == SshKeySource.File))
+        {
+            return "Tipo di chiave SSH non valido: nelle connessioni salvate la chiave si importa o si usa l'agent.";
+        }
+
+        if (KeyLabel is { Length: > MaxKeyLabel } || KeyFingerprint is { Length: > MaxKeyLabel }
+            || (KeyLabel?.Any(char.IsControl) ?? false) || (KeyFingerprint?.Any(char.IsControl) ?? false))
+        {
+            return "Descrizione della chiave SSH non valida.";
+        }
+
         if (Protocol == ConnectionProtocol.Serial)
         {
             return Serial is { IsValid: true } serial && string.Equals(serial.Port, Address, StringComparison.OrdinalIgnoreCase)
@@ -119,8 +161,24 @@ public sealed record LocalConnection(
         return QuickConnect.ParseAddress(Protocol, Address, Port?.ToString(CultureInfo.InvariantCulture)).Error;
     }
 
-    /// <summary>La connessione per le schede, con la password già decifrata (o null: si chiede al collegamento).</summary>
-    public ConnectionInfo ToConnectionInfo(string? password, string company)
+    /// <summary>
+    /// La connessione per le schede, con la password già decifrata (o null: si chiede al collegamento) e, per
+    /// l'accesso con chiave, la chiave salvata decifrata (<paramref name="key"/>) o l'agent.
+    /// </summary>
+    public ConnectionInfo ToConnectionInfo(string? password, string company, SshKeyMaterial? key = null)
+    {
+        var info = ToConnectionInfoCore(password, company);
+        if (KeySource is not { } source || !SupportsKeys(Protocol))
+        {
+            return info;
+        }
+
+        var credential = (info.Credential ?? new CredentialInfo(string.IsNullOrWhiteSpace(Username) ? null : Username.Trim(), null))
+            with { SshKey = new SshKeyCredential(source, source == SshKeySource.Stored ? key : null, source == SshKeySource.Agent ? KeyFingerprint : null) };
+        return info with { Credential = credential };
+    }
+
+    private ConnectionInfo ToConnectionInfoCore(string? password, string company)
     {
         if (Protocol == ConnectionProtocol.Serial)
         {
@@ -305,7 +363,7 @@ public sealed record LocalConnectionBook(IReadOnlyList<LocalFolder> Folders, IRe
         return (inside.Count - 1, Connections.Count(c => c.FolderId is { } f && inside.Contains(f)));
     }
 
-    /// <summary>Copia della connessione nella stessa cartella, senza la password (si cifra per la sua connessione).</summary>
+    /// <summary>Copia della connessione nella stessa cartella, senza password né chiave salvata (si cifrano per la loro connessione).</summary>
     public LocalConnectionBook Duplicate(Guid item, out LocalConnection? copy)
     {
         copy = null;
@@ -315,7 +373,7 @@ public sealed record LocalConnectionBook(IReadOnlyList<LocalFolder> Folders, IRe
         }
 
         var name = source.Name + " (copia)";
-        copy = source with { Id = Guid.NewGuid(), Name = name.Length > MaxName ? name[..MaxName] : name, Password = null, LastUsedAt = null };
+        copy = source with { Id = Guid.NewGuid(), Name = name.Length > MaxName ? name[..MaxName] : name, Password = null, PrivateKey = null, LastUsedAt = null };
         return Save(copy);
     }
 
@@ -409,6 +467,12 @@ public sealed record LocalConnectionBook(IReadOnlyList<LocalFolder> Folders, IRe
                 fixedUp = fixedUp with { Password = null };
             }
 
+            if (fixedUp.PrivateKey is { Length: > 0 } key && !LocalPasswordCopies.IsValid(key, protectedPrefixes))
+            {
+                warnings.Add($"\"{fixedUp.Name}\": chiave SSH non cifrata scartata.");
+                fixedUp = fixedUp with { PrivateKey = null };
+            }
+
             if (fixedUp.Validate() is { } error)
             {
                 warnings.Add($"\"{fixedUp.Name}\" scartata: {error}");
@@ -483,7 +547,13 @@ public sealed record LocalLoadResult(LocalConnectionBook Book, IReadOnlyList<str
 public static class LocalConnectionFile
 {
     public const string FormatName = "hudu-launcher-connections";
-    public const int Version = 1;
+
+    /// <summary>
+    /// Versione più recente che questo Launcher sa leggere e scrivere. La 2 aggiunge l'accesso con chiave SSH:
+    /// si scrive solo se qualche connessione lo usa, così i Launcher precedenti (che lo perderebbero
+    /// salvando) aprono quel file in sola lettura e gli altri file restano come prima.
+    /// </summary>
+    public const int Version = 2;
     public const long MaxBytes = 16 * 1024 * 1024;
 
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
@@ -497,7 +567,7 @@ public static class LocalConnectionFile
     private sealed record FileContent(string Format, int Version, IReadOnlyList<LocalFolder>? Folders, IReadOnlyList<LocalConnection>? Connections);
 
     public static string Serialize(LocalConnectionBook book) =>
-        JsonSerializer.Serialize(new FileContent(FormatName, Version, book.Folders, book.Connections), Json);
+        JsonSerializer.Serialize(new FileContent(FormatName, book.Connections.Any(c => c.KeySource is not null) ? Version : 1, book.Folders, book.Connections), Json);
 
     public static LocalLoadResult Parse(string text, string protectedPrefix) => Parse(text, [protectedPrefix]);
 

@@ -292,6 +292,8 @@ public sealed partial class ConnectionWorkflow(RustDeskTunnels tunnels, EntraAut
     private async Task StartSessionAsync(ConnectionInfo info, SessionTab tab, CancellationToken ct,
         Func<int, CancellationToken, Task<CredentialInfo>>? webLogin = null, RdpCredentialHelp? rdpHelp = null)
     {
+        // Chiavi SSH allegate in Hudu alla credenziale: una si usa, tra più si sceglie.
+        info = PortalKeyChooser.Apply(System.Windows.Application.Current.MainWindow, info) ?? throw new OperationCanceledException();
         tab.SetConnection(info);
         Log.Info($"Connessione {info.Protocol} a {info.Name} ({info.Company}) {info.Route}");
         // WinBox e Oracle: prima di aprire il tunnel si chiede, se serve, dov'è winbox.exe o quale tnsnames.ora usare.

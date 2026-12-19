@@ -37,7 +37,17 @@ public sealed record RedeemGateway(string Id, string? Password, string? ClientPa
 
 public sealed record RedeemTarget(string Host, int Port);
 
-public sealed record RedeemCredential(string? Username, string? Password);
+/// <param name="SshKeys">Chiavi private SSH allegate alla credenziale in Hudu (solo SSH, SFTP e SCP), lette al collegamento.</param>
+public sealed record RedeemCredential(string? Username, string? Password, IReadOnlyList<RedeemSshKey>? SshKeys = null)
+{
+    public override string ToString() => $"RedeemCredential {{ Username = {Username} }}";
+}
+
+/// <summary>Chiave privata SSH allegata a una credenziale di Hudu (nome del file e contenuto).</summary>
+public sealed record RedeemSshKey(string Name, string PrivateKey)
+{
+    public override string ToString() => $"RedeemSshKey {{ Name = {Name} }}";
+}
 
 /// <summary>Credenziale personale della connessione: il Launcher la prende dalla sua cassaforte.</summary>
 public sealed record RedeemPersonal(int Id, string Name);
@@ -388,9 +398,10 @@ public static class ApiEndpoints
         }
 
         var canOpenInHudu = (await access.ForEmailAsync(email, ct)).CanOpenInHudu;
+        // Le chiavi SSH di Hudu vanno solo ai Launcher che le sanno usare, e mai nella cache offline.
         var (response, credentialNote) = await BuildConnectionAsync(asset, connection, ticket.Direct, settings, hudu, inventory, logger, ct,
             legacyWebTarget: !SplitsWebAddress(LauncherClients.VersionOf(http)), canOpenInHudu: canOpenInHudu,
-            personalSupported: SupportsPersonal(LauncherClients.VersionOf(http)));
+            personalSupported: SupportsPersonal(LauncherClients.VersionOf(http)), sshKeysSupported: SupportsSshKeys(LauncherClients.VersionOf(http)));
         if (response.Web is { Login: not "off" } && connection.HostFromHudu && connection.IsPersonal)
         {
             // Credenziale personale per la pagina: il Launcher la prende dalla sua cassaforte (ID negativo,
@@ -758,7 +769,8 @@ public static class ApiEndpoints
     /// <summary>Dati di una connessione per il Launcher, con la credenziale letta da Hudu in quel momento.</summary>
     private static async Task<(RedeemResponse Response, string CredentialNote)> BuildConnectionAsync(
         ResolvedAsset asset, ResolvedConnection connection, bool direct, SettingsService settings, HuduClient hudu, InventoryService inventory,
-        ILogger logger, CancellationToken ct, bool legacyWebTarget = false, bool canOpenInHudu = true, bool personalSupported = true)
+        ILogger logger, CancellationToken ct, bool legacyWebTarget = false, bool canOpenInHudu = true, bool personalSupported = true,
+        bool sshKeysSupported = false)
     {
         var gatewayName = direct ? null : await inventory.GetPeerNameAsync(connection.GatewayPeerId!, ct);
         RedeemCredential? credential = null;
@@ -775,6 +787,20 @@ public static class ApiEndpoints
                 if (secret.CompanyId == 0 || secret.CompanyId == asset.Asset.CompanyId)
                 {
                     credential = new RedeemCredential(secret.Username, secret.Password);
+                    if (sshKeysSupported && connection.Protocol is ConnectionProtocol.Ssh or ConnectionProtocol.Sftp or ConnectionProtocol.Scp)
+                    {
+                        // Chiavi allegate alla credenziale: un problema qui non blocca l'accesso con la password.
+                        try
+                        {
+                            var keys = await hudu.GetCredentialKeysAsync(credentialId, ct);
+                            credential = credential with { SshKeys = keys.Count == 0 ? null : [.. keys.Select(k => new RedeemSshKey(k.Name, k.PrivateKey))] };
+                        }
+                        catch (HuduException ex)
+                        {
+                            logger.LogWarning(ex, "Allegati della credenziale {CredentialId} non letti da Hudu", credentialId);
+                            warning = "Chiavi SSH della credenziale non disponibili (Hudu non risponde): si usa la password.";
+                        }
+                    }
                 }
             }
             catch (HuduException ex)
@@ -826,6 +852,7 @@ public static class ApiEndpoints
                 : null,
             PersonalCredential: personal is not null && sendsPassword ? personal : null);
         var note = personal is not null ? $"credenziale personale: {connection.PasswordName}"
+            : credential is { SshKeys.Count: > 0 } ? $"credenziale: {connection.PasswordName} + {credential.SshKeys.Count} chiavi SSH"
             : credential is not null ? $"credenziale: {connection.PasswordName}"
             : !sendsPassword && connection.PasswordName is not null ? $"credenziale indicata senza password: {connection.PasswordName}"
             : "senza credenziale";
@@ -836,6 +863,11 @@ public static class ApiEndpoints
     public const string PersonalCredentialsVersion = "1.6.0";
 
     public static bool SupportsPersonal(string? version) => LauncherVersion.Compare(version, PersonalCredentialsVersion + "-ci.0") >= 0;
+
+    /// <summary>Prima versione del Launcher che accede con le chiavi SSH (anche quelle allegate in Hudu).</summary>
+    public const string SshKeysVersion = "1.7.4";
+
+    public static bool SupportsSshKeys(string? version) => LauncherVersion.Compare(version, SshKeysVersion + "-ci.0") >= 0;
 
     /// <summary>Dalla 1.5.7 il tunnel va all'IP e il nome della pagina viaggia solo nell'indirizzo del browser.</summary>
     public const string SplitWebAddressVersion = "1.5.7";
