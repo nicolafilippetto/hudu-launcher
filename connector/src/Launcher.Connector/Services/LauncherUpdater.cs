@@ -28,6 +28,13 @@ public sealed class LauncherUpdater
     /// <summary>Chiave pubblica ML-DSA per la seconda firma (post-quantistica); senza, vale la sola ECDSA.</summary>
     public static string? MlDsaPublicKey { get; } = Metadata("UpdatePublicKeyMlDsa");
 
+    /// <summary>
+    /// Senza portale, gli aggiornamenti arrivano dall'ultima Release del repository GitHub da cui è stato
+    /// compilato il Launcher (impostato dalla pipeline): stesso feed firmato, stesse chiavi. Null nelle
+    /// build locali o se il valore non è "proprietario/repository". Il criterio GitHubUpdates = 0 lo spegne.
+    /// </summary>
+    public static Uri? GitHubFeed { get; } = UpdateFeeds.GitHubReleases(Metadata("UpdateRepository"));
+
     private static string? Metadata(string name) =>
         typeof(LauncherUpdater).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
             .FirstOrDefault(a => a.Key == name)?.Value is { Length: > 0 } value ? value : null;
@@ -75,7 +82,12 @@ public sealed class LauncherUpdater
     public bool IsDownloaded => _downloaded is not null;
 
     /// <summary>Versione più recente disponibile sul portale, o null se si è aggiornati (o se non si può aggiornare).</summary>
-    public async Task<string?> CheckAsync(Uri portal, CancellationToken ct)
+    public Task<string?> CheckAsync(Uri portal, CancellationToken ct) => CheckFeedAsync(new Uri(portal, "launcher/"), "sul portale", ct);
+
+    /// <summary>Versione più recente nelle Release di GitHub (Launcher senza portale), o null.</summary>
+    public Task<string?> CheckGitHubAsync(Uri feed, CancellationToken ct) => CheckFeedAsync(feed, "su GitHub", ct);
+
+    private async Task<string?> CheckFeedAsync(Uri feedBase, string where, CancellationToken ct)
     {
         if (PublicKey is null)
         {
@@ -88,7 +100,7 @@ public sealed class LauncherUpdater
         var key = PublicKey;
         var (manager, update) = await Task.Run<(UpdateManager?, UpdateInfo?)>(async () =>
         {
-            var manager = new UpdateManager(new SignedPortalSource(new Uri(portal, "launcher/"), key, MlDsaPublicKey), null, Locator());
+            var manager = new UpdateManager(new SignedFeedSource(feedBase, key, MlDsaPublicKey), null, Locator());
             if (!manager.IsInstalled)
             {
                 return (null, null);
@@ -106,7 +118,7 @@ public sealed class LauncherUpdater
         _update = update;
         if (update is not null)
         {
-            Log.Info($"Aggiornamento disponibile sul portale: {update.TargetFullRelease.Version} (installata {ConnectorSettings.Version})");
+            Log.Info($"Aggiornamento disponibile {where}: {update.TargetFullRelease.Version} (installata {ConnectorSettings.Version})");
         }
 
         return AvailableVersion;
@@ -156,12 +168,12 @@ public sealed class LauncherUpdater
         }
     }
 
-    /// <summary>Feed del portale accettato solo con la firma della pipeline; i pacchetti si scaricano dallo stesso indirizzo.</summary>
+    /// <summary>Feed (portale o Release di GitHub) accettato solo con la firma della pipeline; i pacchetti si scaricano dallo stesso indirizzo.</summary>
     /// <remarks>
     /// Due firme: ECDSA (sempre) e ML-DSA, post-quantistica, se la build ha la chiave e Windows sa
     /// verificarla. Sui Windows senza ML-DSA si scarica e si verifica solo la firma ECDSA.
     /// </remarks>
-    private sealed class SignedPortalSource(Uri feedBase, string publicKey, string? mlDsaPublicKey) : IUpdateSource
+    private sealed class SignedFeedSource(Uri feedBase, string publicKey, string? mlDsaPublicKey) : IUpdateSource
     {
         private readonly SimpleWebSource _files = new(feedBase);
 
@@ -196,7 +208,7 @@ public sealed class LauncherUpdater
 
                     break;
                 default:
-                    Log.Warn("Feed degli aggiornamenti del portale senza firma valida: ignorato");
+                    Log.Warn($"Feed degli aggiornamenti senza firma valida ({feedBase.Host}): ignorato");
                     throw new InvalidOperationException("Feed degli aggiornamenti senza firma valida.");
             }
 

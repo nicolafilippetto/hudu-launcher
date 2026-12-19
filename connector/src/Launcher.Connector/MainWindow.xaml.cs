@@ -374,15 +374,18 @@ public partial class MainWindow : Window, ITabHost
         menu.IsOpen = true;
     }
 
-    // ------------------------------------------------------------------ aggiornamenti dal portale
+    // ------------------------------------------------------------------ aggiornamenti
 
     /// <summary>
     /// Controlla sul portale se c'è una versione più recente; la propone una volta per avvio (sempre se
-    /// il portale la rende obbligatoria). Gli errori non disturbano: si riprova al prossimo avvio.
+    /// il portale la rende obbligatoria). Senza portale controlla le Release di GitHub, con lo stesso feed
+    /// firmato. Gli errori non disturbano: si riprova al prossimo controllo.
     /// </summary>
     private async Task CheckForUpdatesAsync(bool required)
     {
-        if (_updating || PortalClient.TryNormalizePortalUrl(ConnectorSettings.PortalUrl) is not { } portal)
+        var portal = PortalClient.TryNormalizePortalUrl(ConnectorSettings.PortalUrl);
+        var github = portal is null && ConnectorSettings.GitHubUpdatesAllowed ? LauncherUpdater.GitHubFeed : null;
+        if (_updating || (portal is null && github is null))
         {
             return;
         }
@@ -391,7 +394,12 @@ public partial class MainWindow : Window, ITabHost
         _lastUpdateCheck = DateTimeOffset.UtcNow;
         try
         {
-            version = _updater.AvailableVersion ?? await _updater.CheckAsync(portal, CancellationToken.None);
+            version = _updater.AvailableVersion ?? (portal, github) switch
+            {
+                ({ } p, _) => await _updater.CheckAsync(p, CancellationToken.None),
+                (_, { } g) => await _updater.CheckGitHubAsync(g, CancellationToken.None),
+                _ => null,
+            };
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {

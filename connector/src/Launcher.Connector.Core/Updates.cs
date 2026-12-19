@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using System.Text.RegularExpressions;
 
 namespace Launcher.Connector.Core;
 
@@ -60,6 +61,23 @@ public static class AppVersion
             ? na.CompareTo(nb)
             : string.CompareOrdinal(va.Suffix, vb.Suffix);
     }
+}
+
+/// <summary>Da dove si aggiorna un Launcher senza portale.</summary>
+public static partial class UpdateFeeds
+{
+    /// <summary>
+    /// Feed firmato dell'ultima Release del repository GitHub ("proprietario/nome"): GitHub rimanda
+    /// <c>releases/latest/download/&lt;file&gt;</c> al file dell'ultima Release pubblicata. Null se il nome
+    /// non è valido.
+    /// </summary>
+    public static Uri? GitHubReleases(string? repository) =>
+        repository is not null && RepositoryName().IsMatch(repository)
+            ? new Uri($"https://github.com/{repository}/releases/latest/download/")
+            : null;
+
+    [GeneratedRegex(@"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})/(?!\.{1,2}$)[A-Za-z0-9._-]{1,100}$", RegexOptions.CultureInvariant)]
+    private static partial Regex RepositoryName();
 }
 
 /// <summary>Pacchetti di Velopack nella cartella dell'installazione: <c>&lt;id&gt;-&lt;versione&gt;-full|delta.nupkg</c>.</summary>

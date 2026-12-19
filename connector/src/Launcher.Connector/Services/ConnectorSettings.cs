@@ -135,6 +135,12 @@ public static class ConnectorSettings
     public static bool QuickConnectAllowed => ParseFlag(ReadFrom("QuickConnect", policyOnly: true)) != false;
 
     /// <summary>
+    /// Senza portale, aggiornamenti dalle Release di GitHub (feed firmato dalla pipeline): l'amministratore
+    /// li spegne con il criterio <c>GitHubUpdates = 0</c>, per esempio se il Launcher si aggiorna con Intune.
+    /// </summary>
+    public static bool GitHubUpdatesAllowed => ParseFlag(ReadFrom("GitHubUpdates", policyOnly: true)) != false;
+
+    /// <summary>
     /// Password delle connessioni locali salvabili (cifrate con DPAPI): l'amministratore lo può vietare con
     /// <c>LocalPasswords = 0</c>; allora si scrivono a ogni connessione.
     /// </summary>

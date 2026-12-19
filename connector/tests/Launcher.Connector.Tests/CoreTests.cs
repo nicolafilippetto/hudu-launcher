@@ -670,6 +670,26 @@ public sealed class UpdateTests
     public void Only_older_packages_are_removed(string fileName, bool older) =>
         Assert.Equal(older, PackageFiles.IsOlder(fileName, "1.4.10"));
 
+    [Fact]
+    public void Without_a_portal_updates_come_from_the_latest_github_release() =>
+        Assert.Equal("https://github.com/example-org/example-app/releases/latest/download/",
+            UpdateFeeds.GitHubReleases("example-org/example-app")?.ToString());
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("example-org")]
+    [InlineData("example-org/example-app/extra")]
+    [InlineData("example-org/..")]
+    [InlineData("-org/app")]
+    [InlineData("example.com/app")]
+    [InlineData("org/app?x=1")]
+    [InlineData("org/app#x")]
+    [InlineData("org/app ")]
+    [InlineData("https://github.com/org/app")]
+    public void Invalid_repository_names_give_no_update_feed(string? repository) =>
+        Assert.Null(UpdateFeeds.GitHubReleases(repository));
+
     [Theory]
     [InlineData("1.3.1", "1.3.2", -1)]
     [InlineData("1.3.2-ci.40", "1.3.2", -1)]

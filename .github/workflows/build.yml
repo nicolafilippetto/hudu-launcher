@@ -108,6 +108,8 @@ jobs:
           # ECDSA e, facoltativa, ML-DSA (post-quantistica).
           UPDATE_PUBLIC_KEY: ${{ vars.LAUNCHER_UPDATE_PUBLIC_KEY }}
           UPDATE_PUBLIC_KEY_MLDSA: ${{ vars.LAUNCHER_UPDATE_PUBLIC_KEY_MLDSA }}
+          # Senza portale il Launcher si aggiorna dalle Release di questo repository (stesso feed firmato).
+          UPDATE_REPOSITORY: ${{ github.repository }}
         run: >
           dotnet publish src/Launcher.Connector/Launcher.Connector.csproj
           --configuration Release
@@ -118,6 +120,7 @@ jobs:
           -p:PortalUrl="${{ env.PORTAL_URL }}"
           -p:UpdatePublicKey="$env:UPDATE_PUBLIC_KEY"
           -p:UpdatePublicKeyMlDsa="$env:UPDATE_PUBLIC_KEY_MLDSA"
+          -p:UpdateRepository="$env:UPDATE_REPOSITORY"
 
       # Installer e MSI installano entrambi per utente in %LocalAppData%\HuduLauncher: stessa
       # installazione qualunque dei due si usi (con il predefinito "Either" l'MSI di Intune andava in
