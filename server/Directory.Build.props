@@ -1,0 +1,10 @@
+<Project>
+  <!-- Lock file delle dipendenze (packages.lock.json): versioni esatte e hash di tutte le librerie,
+       transitive comprese. In CI (GitHub Actions imposta CI=true) il restore è bloccato: se un pacchetto
+       non corrisponde al lock file, o il suo hash è diverso, la build fallisce invece di usarlo.
+       Dopo aver cambiato un PackageReference si rigenera con "dotnet restore" e l'opzione force-evaluate. -->
+  <PropertyGroup>
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+    <RestoreLockedMode Condition="'$(CI)' == 'true'">true</RestoreLockedMode>
+  </PropertyGroup>
+</Project>

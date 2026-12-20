@@ -8,10 +8,12 @@ WORKDIR /src
 ARG TARGETARCH
 
 # Prima solo i file di progetto: il restore resta in cache finché non cambiano le dipendenze.
-COPY global.json Launcher.slnx ./
-COPY src/Launcher.Server/Launcher.Server.csproj src/Launcher.Server/
-RUN dotnet restore src/Launcher.Server/Launcher.Server.csproj \
-        --runtime linux-$([ "$TARGETARCH" = "arm64" ] && echo arm64 || echo x64)
+# Restore bloccato sul lock file: versioni e hash dei pacchetti devono corrispondere.
+COPY global.json Launcher.slnx Directory.Build.props ./
+COPY src/Launcher.Server/Launcher.Server.csproj src/Launcher.Server/packages.lock.json src/Launcher.Server/
+# Le architetture (linux-x64 e linux-arm64) sono nel progetto: --runtime qui sostituirebbe l'elenco e non
+# corrisponderebbe più al lock file; si sceglie solo nella pubblicazione.
+RUN dotnet restore src/Launcher.Server/Launcher.Server.csproj --locked-mode
 
 COPY .editorconfig ./
 COPY src/ src/

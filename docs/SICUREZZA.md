@@ -263,7 +263,17 @@ di prova iniziali.
 
 I risultati di Semgrep e CodeQL sono in **Security → Code scanning**. Le azioni di GitHub sono
 fissate per hash del commit e Dependabot propone gli aggiornamenti dopo 7 giorni dall'uscita
-(gli aggiornamenti di sicurezza subito). Copertura di Dependabot:
+(gli aggiornamenti di sicurezza subito).
+
+Le librerie NuGet sono fissate anche dai lock file (`packages.lock.json`, uno per progetto): versione
+esatta e hash di ogni pacchetto, comprese le dipendenze indirette. Nella pipeline e nell'immagine Docker
+il restore è bloccato: un pacchetto diverso da quello registrato (stessa versione ma contenuto cambiato,
+o una dipendenza indiretta risolta in un altro modo) fa fallire la build. Dependabot aggiorna i lock file
+nelle sue pull request; dopo una modifica a mano di un `PackageReference` si rigenerano con
+`dotnet restore --force-evaluate` sulla soluzione (`server/Launcher.slnx` o
+`connector/Launcher.Connector.slnx`).
+
+Copertura di Dependabot:
 
 | Cosa | Dove | Note |
 |---|---|---|
