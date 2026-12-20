@@ -275,6 +275,12 @@ public sealed class BrowserSessionView : ISessionView
                 return;
             }
 
+            if (!WebLoginScript.SecurePage(page, _home))
+            {
+                SetStatus("La pagina è in HTTP su un indirizzo diverso da quello configurato: accesso non compilato, compila a mano");
+                return;
+            }
+
             var targets = await LoginTargetsAsync();
             if (targets.Count == 0)
             {
@@ -284,7 +290,7 @@ public sealed class BrowserSessionView : ISessionView
 
             SetStatus($"Accesso con {candidate.Name}…");
             var credential = await _fetchLogin(candidate.Id, _cts.Token);
-            var script = WebLoginScript.Fill(page.Host, credential.Username, credential.Password, credential.Otp);
+            var script = WebLoginScript.Fill(page.Host, _home, credential.Username, credential.Password, credential.Otp);
             var result = WebLoginFill.NoForm;
             foreach (var target in targets)
             {
@@ -325,7 +331,7 @@ public sealed class BrowserSessionView : ISessionView
     /// <summary>Pagina e riquadri sull'host dell'asset che hanno un modulo di accesso.</summary>
     private async Task<List<Func<string, Task<string>>>> LoginTargetsAsync()
     {
-        var detect = WebLoginScript.Detect(PageHostNow());
+        var detect = WebLoginScript.Detect(PageHostNow(), _home);
         var candidates = new List<Func<string, Task<string>>> { script => Core!.ExecuteScriptAsync(script) };
         candidates.AddRange(_frames.ToList().Select(frame => (Func<string, Task<string>>)(script => frame.ExecuteScriptAsync(script))));
         var found = new List<Func<string, Task<string>>>();

@@ -239,6 +239,48 @@ public sealed class FileTransfersTests : IDisposable
     }
 
     [Fact]
+    public async Task Does_not_write_through_a_folder_link_already_on_the_pc()
+    {
+        var elsewhere = Path.Combine(_root, "altrove");
+        var target = Path.Combine(_root, "scaricati");
+        Directory.CreateDirectory(elsewhere);
+        Directory.CreateDirectory(target);
+        Directory.CreateSymbolicLink(Path.Combine(target, "log"), elsewhere);
+        var server = new FakeFiles();
+        server.Directories.Add("/srv/log");
+        server.Files["/srv/log/a.txt"] = "uno"u8.ToArray();
+        var plan = await FileTransfers.PlanDownloadAsync(server, [new RemoteEntry("log", "/srv/log", true, 0, null)], target,
+            TestContext.Current.CancellationToken);
+
+        await Assert.ThrowsAsync<RemoteFilesException>(() => new TransferRun(server, plan).DownloadAsync(TestContext.Current.CancellationToken));
+        Assert.Empty(Directory.GetFiles(elsewhere));
+    }
+
+    [Fact]
+    public async Task Does_not_overwrite_the_target_of_a_file_link()
+    {
+        var elsewhere = Path.Combine(_root, "importante.txt");
+        File.WriteAllText(elsewhere, "originale");
+        var target = Path.Combine(_root, "scaricati");
+        Directory.CreateDirectory(target);
+        File.CreateSymbolicLink(Path.Combine(target, "x.txt"), elsewhere);
+        File.CreateSymbolicLink(Path.Combine(target, "y.txt"), Path.Combine(_root, "non-esiste.txt"));
+        var server = new FakeFiles();
+        server.Files["/srv/x.txt"] = "nuovo"u8.ToArray();
+        server.Files["/srv/y.txt"] = "nuovo"u8.ToArray();
+
+        foreach (var name in new[] { "x.txt", "y.txt" })
+        {
+            var plan = await FileTransfers.PlanDownloadAsync(server, [new RemoteEntry(name, "/srv/" + name, false, 5, null)], target,
+                TestContext.Current.CancellationToken);
+            await Assert.ThrowsAsync<RemoteFilesException>(() => new TransferRun(server, plan).DownloadAsync(TestContext.Current.CancellationToken));
+        }
+
+        Assert.Equal("originale", File.ReadAllText(elsewhere));
+        Assert.False(File.Exists(Path.Combine(_root, "non-esiste.txt")));
+    }
+
+    [Fact]
     public async Task Does_not_follow_links_to_folders_inside_a_download()
     {
         var server = new FakeFiles();

@@ -211,6 +211,15 @@ public sealed class TransferRun(IRemoteFiles files, IReadOnlyList<TransferItem> 
         {
             ct.ThrowIfCancellationRequested();
             var name = Path.GetFileName(item.Destination);
+
+            // Una cartella o un file che sul PC esiste già come collegamento (simbolico o giunzione)
+            // porterebbe la scrittura in un'altra posizione: ci si ferma invece di seguirlo. La cartella
+            // scelta dal tecnico vale com'è; i normali segnaposto di OneDrive non sono collegamenti.
+            if (IsLink(item.Destination))
+            {
+                throw new RemoteFilesException($"\"{name}\" sul PC è un collegamento a un'altra posizione: download fermato, non si scrive attraverso i collegamenti");
+            }
+
             if (item.IsDirectory)
             {
                 Directory.CreateDirectory(item.Destination);
@@ -302,6 +311,23 @@ public sealed class TransferRun(IRemoteFiles files, IReadOnlyList<TransferItem> 
         }
 
         _remoteNames.TryAdd(path, []);
+    }
+
+    /// <summary>Il percorso è un collegamento simbolico o una giunzione (anche se punta a qualcosa che non c'è)?</summary>
+    private static bool IsLink(string path)
+    {
+        try
+        {
+            return new FileInfo(path).LinkTarget is not null;
+        }
+        catch (IOException)
+        {
+            return false;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return false;
+        }
     }
 
     private static void TryDelete(string path)

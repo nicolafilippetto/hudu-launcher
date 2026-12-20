@@ -215,7 +215,9 @@ server (se la licenza lo consente), rotazione periodica, alert sugli accessi API
   admin locali, lo stesso indirizzo); opzione dell'asset e credenziali si ricontrollano in quel
   momento, la password si legge da Hudu nel container (la chiave API non esce mai) e ogni richiesta
   è nel registro (`web.login`, rifiuti in `web.login.reject`). Il Launcher la scrive solo nei campi
-  di una pagina sull'host dell'asset e non la conserva; gli strumenti per sviluppatori sono spenti.
+  di una pagina sull'host dell'asset, in HTTPS oppure all'esatto indirizzo HTTP configurato (stesso
+  schema, host e porta: una pagina che scende da HTTPS a HTTP o un altro servizio HTTP sullo stesso
+  host non la ricevono), e non la conserva; gli strumenti per sviluppatori sono spenti.
   Gli URL con utente e password vengono rifiutati. Ogni scheda ha un profilo del browser proprio (cookie
   separati tra clienti con gli stessi IP), cancellato alla chiusura salvo l'opzione "Ricorda per
   questo asset"; salvataggio password e compilazione automatica sono spenti. Il proxy SOCKS5 della
@@ -346,6 +348,10 @@ riguarda lo scambio di chiavi, non i certificati, che restano quelli attuali.
   va a `sudo -S` nell'input del comando, mai nella riga di comando; i percorsi viaggiano in base64 e
   non diventano mai codice di shell. Il file da caricare passa da una cartella temporanea privata
   dell'utente (`mktemp -d`), cancellata subito dopo. Funziona solo dove l'utente può già usare sudo.
+- **Download nella cartella del PC**: i nomi dei file del server diventano nomi validi su Windows
+  e non escono dalla cartella scelta; se dentro di essa una cartella o un file da scrivere esiste già
+  come collegamento simbolico o giunzione, il download si ferma invece di scrivere nella posizione
+  a cui punta (la cartella scelta dal tecnico vale com'è; i segnaposto di OneDrive non sono collegamenti).
 - **Password delle connessioni locali (DPAPI)**: proteggono dalla copia del file (backup, altro PC,
   altro utente), non da un programma che gira come lo stesso utente, che può chiedere a Windows di
   decifrarle (per questo le credenziali personali usano invece una chiave del portale). Sono pensate
