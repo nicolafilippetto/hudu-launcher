@@ -21,15 +21,32 @@ public sealed class LocalSignIn(UserManager<IdentityUser> users, SettingsService
         }
 
         var result = await http.AuthenticateAsync(AuthSchemes.MfaPending);
-        var userId = result.Principal?.FindFirstValue(LocalLoginModel.PendingUserClaim);
-        if (userId is null)
+        var userId = result.Principal?.FindFirstValue(PendingUserClaim);
+        var stamp = result.Principal?.FindFirstValue(LauncherClaims.SecurityStamp);
+        if (userId is null || stamp is null)
         {
             return null;
         }
 
+        // La password è stata verificata con il security stamp di allora: se nel frattempo è cambiato
+        // (password o MFA azzerate da un admin) il passo a metà non vale più, così chi conosceva la
+        // vecchia password non può configurare la propria app di autenticazione.
         var user = await users.FindByIdAsync(userId);
-        return user is null || await users.IsLockedOutAsync(user) ? null : user;
+        return user is null || await users.IsLockedOutAsync(user) || await users.GetSecurityStampAsync(user) != stamp ? null : user;
     }
+
+    /// <summary>Password verificata: inizia (o aggiorna, dopo un cambio legittimo dello stamp) il passo MFA.</summary>
+    public async Task StartPendingAsync(HttpContext http, IdentityUser user)
+    {
+        var pending = new ClaimsPrincipal(new ClaimsIdentity(
+        [
+            new Claim(PendingUserClaim, user.Id),
+            new Claim(LauncherClaims.SecurityStamp, await users.GetSecurityStampAsync(user)),
+        ], AuthSchemes.MfaPending));
+        await http.SignInAsync(AuthSchemes.MfaPending, pending);
+    }
+
+    public const string PendingUserClaim = "pending_user";
 
     public async Task CompleteAsync(HttpContext http, IdentityUser user, string detail)
     {

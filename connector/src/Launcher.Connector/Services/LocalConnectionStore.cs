@@ -195,6 +195,24 @@ public sealed class LocalConnectionStore(string path, LocalSecrets secrets)
     /// </summary>
     public async Task<(ConnectionInfo Info, string? Problem)> ToConnectionInfoAsync(LocalConnection connection, CancellationToken ct)
     {
+        if (!ConnectorSettings.LocalPasswordsAllowed)
+        {
+            // Criterio LocalPasswords = 0: anche password e chiavi salvate prima del divieto restano nel file ma
+            // non si usano più; la password si scrive al collegamento, come per una connessione senza.
+            if (connection.Password is not null || connection.KeySource == SshKeySource.Stored)
+            {
+                Log.Info($"Connessione locale {connection.Name}: password e chiavi salvate disattivate dal criterio LocalPasswords");
+            }
+
+            var bare = connection with
+            {
+                Password = null,
+                PrivateKey = null,
+                KeySource = connection.KeySource == SshKeySource.Stored ? null : connection.KeySource,
+            };
+            return (bare.ToConnectionInfo(null, Book.PathOf(connection.FolderId)), null);
+        }
+
         // Password e chiave insieme: con la chiave del portale la si chiede una volta sola.
         var keyId = LocalConnection.KeySecretId(connection.Id);
         var opened = await secrets.UnprotectSecretsAsync(

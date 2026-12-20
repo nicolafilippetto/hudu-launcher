@@ -76,6 +76,8 @@ public sealed class EnrollMfaModel(LocalSignIn signIn, UserManager<IdentityUser>
         {
             await users.ResetAuthenticatorKeyAsync(user);
             key = await users.GetAuthenticatorKeyAsync(user);
+            // La nuova chiave cambia il security stamp: il passo MFA resta valido solo per questa sessione.
+            await signIn.StartPendingAsync(HttpContext, user);
         }
 
         SharedKey = string.Join(' ', key!.Chunk(4).Select(c => new string(c)));

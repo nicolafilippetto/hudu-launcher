@@ -1,10 +1,8 @@
 using System.ComponentModel.DataAnnotations;
-using System.Security.Claims;
 using Launcher.Server.Audit;
 using Launcher.Server.Endpoints;
 using Launcher.Server.Security;
 using Launcher.Server.Settings;
-using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
@@ -16,10 +14,8 @@ namespace Launcher.Server.Pages.Account;
 /// blocco dopo 5 tentativi e MFA TOTP obbligatoria al passo successivo.
 /// </summary>
 [EnableRateLimiting(RateLimitPolicies.Login)]
-public sealed class LocalLoginModel(SettingsService settings, UserManager<IdentityUser> users, PortalPrincipalFactory principals, AuditService audit) : LauncherPageModel
+public sealed class LocalLoginModel(SettingsService settings, UserManager<IdentityUser> users, PortalPrincipalFactory principals, AuditService audit, LocalSignIn signIn) : LauncherPageModel
 {
-    public const string PendingUserClaim = "pending_user";
-
     [BindProperty, Required, EmailAddress]
     public string LoginEmail { get; set; } = "";
 
@@ -70,8 +66,7 @@ public sealed class LocalLoginModel(SettingsService settings, UserManager<Identi
 
         // Il contatore dei tentativi si azzera solo dopo il secondo fattore (pagina Mfa): azzerarlo qui
         // permetterebbe a chi conosce la password di provare codici MFA senza mai bloccare l'account.
-        var pending = new ClaimsPrincipal(new ClaimsIdentity([new Claim(PendingUserClaim, user.Id)], AuthSchemes.MfaPending));
-        await HttpContext.SignInAsync(AuthSchemes.MfaPending, pending);
+        await signIn.StartPendingAsync(HttpContext, user);
         return RedirectToPage(user.TwoFactorEnabled ? "/Account/Mfa" : "/Account/EnrollMfa");
     }
 

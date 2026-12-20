@@ -23,11 +23,24 @@ public sealed class LocalSecrets(ISecretProtector windows, ConnectionWorkflow wo
     /// <summary>Il tecnico ha scelto la chiave del portale e il portale è configurato.</summary>
     public static bool UsePortal => ConnectorSettings.LocalPasswordsPortal && ConnectionWorkflow.ConfiguredPortal is not null;
 
+    /// <summary>
+    /// L'amministratore impone la chiave del portale (criterio LocalPasswordsPortal = 1) ma il portale non è
+    /// configurato: non si salva niente, invece di ripiegare in silenzio su Windows (copie che togliere l'accesso
+    /// 365 non revocherebbe).
+    /// </summary>
+    public static bool PortalRequiredButMissing =>
+        ConnectorSettings.LocalPasswordsPortalFromPolicy && ConnectorSettings.LocalPasswordsPortal && ConnectionWorkflow.ConfiguredPortal is null;
+
+    private const string PortalMissingText =
+        "L'amministratore richiede la cifratura con la chiave del portale, ma il portale non è configurato su questo PC.";
+
     /// <summary>Testo per la casella "Ricorda la password".</summary>
     public static string SaveLabel => "Ricorda la password";
 
     /// <summary>Una frase sotto la casella: dove vale la password salvata.</summary>
-    public static string SaveHint => UsePortal
+    public static string SaveHint => PortalRequiredButMissing
+        ? "Non si può salvare. " + PortalMissingText
+        : UsePortal
         ? "Cifrata con il tuo accesso al portale: vale su tutti i tuoi PC."
         : "Cifrata con Windows: vale solo per te, su questo PC.";
 
@@ -39,6 +52,11 @@ public sealed class LocalSecrets(ISecretProtector windows, ConnectionWorkflow wo
         if (secrets.Count == 0)
         {
             return new Dictionary<Guid, string>();
+        }
+
+        if (PortalRequiredButMissing)
+        {
+            throw new PortalException(PortalMissingText);
         }
 
         if (!UsePortal)
@@ -59,7 +77,7 @@ public sealed class LocalSecrets(ISecretProtector windows, ConnectionWorkflow wo
     /// </summary>
     public async Task<string> SaveAsync(Guid connection, string password, string? existing, CancellationToken ct)
     {
-        if (UsePortal)
+        if (UsePortal || PortalRequiredButMissing)
         {
             return (await ProtectAsync(new Dictionary<Guid, string> { [connection] = password }, ct))[connection];
         }

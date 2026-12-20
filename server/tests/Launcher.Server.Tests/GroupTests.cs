@@ -145,6 +145,7 @@ public sealed partial class IntegrationTests
 
         Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync(new Uri("/?handler=Editor&assetId=10", UriKind.Relative), ct)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync(new Uri("/?handler=BulkEditor&ids=10", UriKind.Relative), ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync(new Uri("/?handler=Peers", UriKind.Relative), ct)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await PostFormAsync(client, "/?handler=SaveAsset", new() { ["AssetId"] = "10", ["Hidden"] = "true" })).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await PostFormAsync(client, "/?handler=Bulk", new() { ["AssetIds"] = "10", ["Visibility"] = "hide" })).StatusCode);
         await PostFormAsync(client, "/?handler=CompanyGateway", new() { ["companyId"] = "1", ["noRustDesk"] = "true" });

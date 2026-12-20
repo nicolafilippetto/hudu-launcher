@@ -65,10 +65,15 @@ server (se la licenza lo consente), rotazione periodica, alert sugli accessi API
   `personal.save`, `personal.rename`, `personal.companies`, `personal.remove`.
 - **Accessi di emergenza**: utenti locali, sempre admin, password + MFA TOTP, solo da reti interne: la
   rete si controlla alla password, ai passi MFA e a ogni richiesta della sessione (al massimo 4 ore).
-  Cambio password o MFA chiudono le sessioni aperte (security stamp); i codici MFA errati contano per il
-  blocco anche alla prima configurazione.
+  Cambio password o MFA chiudono le sessioni aperte (security stamp) e anche i passi MFA a metà: chi
+  conosceva la vecchia password non può configurare la propria app di autenticazione dopo un reset. I
+  codici MFA errati contano per il blocco anche alla prima configurazione. La compilazione delle pagine
+  web degli admin di emergenza ricontrolla a ogni richiesta che la rete sia ancora tra quelle ammesse.
 - **Connessioni aggiuntive e console**: solo indirizzi che Hudu associa all'asset (IP e FQDN dell'IPAM,
-  campi del layout, console di Hudu); gateway scritti a mano solo dalla rubrica RustDesk. La password
+  campi del layout, console di Hudu); gateway scritti a mano solo dalla rubrica RustDesk, e un gateway
+  che nella rubrica non c'è più (dispositivo tolto, ID cambiato) non riceve il tunnel né la password
+  RustDesk: resta solo la connessione diretta. L'elenco della rubrica lo vede solo chi può modificare le
+  connessioni. La password
   di Hudu parte solo verso indirizzi di Hudu: connessioni salvate prima con un host diverso si aprono
   senza credenziale. Ogni modifica registra host, credenziale e gateway delle connessioni.
   Il tunnel va sempre all'IP; il "nome per il browser" (FQDN) cambia solo l'indirizzo della pagina: il
@@ -138,7 +143,9 @@ server (se la licenza lo consente), rotazione periodica, alert sugli accessi API
   si sostituisce tenendo la copia precedente (`.bak`); un file illeggibile non si sovrascrive, si mette
   da parte e si riparte dalla copia; un file di un Launcher più recente si usa in sola lettura. Le
   connessioni del portale non finiscono mai in questo file. Con `QuickConnect = 0` il file non si legge
-  nemmeno; con `LocalPasswords = 0` le password non si salvano.
+  nemmeno; con `LocalPasswords = 0` le password non si salvano e quelle salvate prima del criterio (anche
+  le chiavi SSH) non si usano più. Se il criterio `LocalPasswordsPortal = 1` impone la chiave del portale
+  e il portale non è configurato, non si salva niente (nessun ripiego su Windows).
 - **Preferiti e recenti del portale nel pannello**: il Launcher chiede `POST /api/connector/connections`
   con il token Microsoft 365 dell'utente (stessa autorizzazione delle altre chiamate del Launcher,
   limite di richieste personale): firmato da Entra, del tenant del portale, con lo scope del Launcher e
