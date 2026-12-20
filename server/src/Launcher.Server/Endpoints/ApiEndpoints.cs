@@ -471,10 +471,12 @@ public static class ApiEndpoints
 
         if (grant.AuthMethod == LauncherClaims.MethodLocal)
         {
+            // Come per la sessione del portale: anche la rete deve essere ancora tra quelle dell'accesso locale.
             if (!settings.Portal.AllowLocalAdminConnections || !await principals.IsBreakGlassAsync(grant.Email, ct)
-                || !string.Equals(grant.ClientIp, http.Connection.RemoteIpAddress?.ToString(), StringComparison.Ordinal))
+                || !string.Equals(grant.ClientIp, http.Connection.RemoteIpAddress?.ToString(), StringComparison.Ordinal)
+                || !NetworkAllowList.IsAllowed(settings.Portal.LocalLoginNetworks, http))
             {
-                return await RejectAsync("Admin locale non più abilitato o da un altro indirizzo",
+                return await RejectAsync("Admin locale non più abilitato, da un altro indirizzo o da una rete non più ammessa",
                     Results.Problem("Accesso non consentito.", statusCode: StatusCodes.Status403Forbidden));
             }
         }

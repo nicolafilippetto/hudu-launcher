@@ -212,9 +212,17 @@ public sealed class IndexModel(InventoryService inventory, AppDbContext db, Audi
         return model is null ? NotFound() : Partial("_AssetEditor", model);
     }
 
-    /// <summary>Elenco dei dispositivi RustDesk per il campo "gateway" (caricato una volta per pagina).</summary>
+    /// <summary>
+    /// Elenco dei dispositivi RustDesk per il campo "gateway" (caricato una volta per pagina): serve solo a chi
+    /// modifica le connessioni, gli altri non vedono la rubrica.
+    /// </summary>
     public async Task<IActionResult> OnGetPeersAsync(CancellationToken ct)
     {
+        if (!(await AccessAsync(ct)).CanEditConnections)
+        {
+            return EditDenied();
+        }
+
         var peers = await inventory.GetPeersAsync(ct);
         return new JsonResult(peers.Select(p => new { id = p.Id, label = Format.PeerLabel(p), book = p.AddressBook }));
     }

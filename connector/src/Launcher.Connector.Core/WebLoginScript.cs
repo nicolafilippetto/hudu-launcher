@@ -24,14 +24,17 @@ public enum WebLoginFill
 /// <summary>
 /// Script iniettati nella pagina dell'apparato per trovare il modulo di accesso e compilarlo come
 /// farebbe il tecnico digitando. I valori passano codificati in JSON, mai concatenati come codice, e
-/// lo script scrive solo se la pagina è davvero sull'host dell'asset.
+/// lo script scrive solo se la pagina è davvero sull'host dell'asset e su una connessione adatta:
+/// HTTPS, oppure lo stesso indirizzo HTTP (schema, host e porta) configurato per l'asset. Così una
+/// pagina che passa da HTTPS a HTTP, o un altro servizio HTTP sullo stesso host, non riceve la password.
 /// </summary>
 public static class WebLoginScript
 {
     private const string Body = """
-        (function (host, user, pass, fill, otp) {
+        (function (host, user, pass, fill, otp, httpOrigin) {
             var here = location.hostname.toLowerCase().replace(/^\[|\]$/g, "").replace(/\.$/, "");
             if (here !== host) { return "host"; }
+            if (location.protocol !== "https:" && location.origin.toLowerCase() !== httpOrigin) { return "host"; }
             function visible(e) {
                 var r = e.getBoundingClientRect(), s = getComputedStyle(e);
                 return r.width > 0 && r.height > 0 && s.visibility !== "hidden" && s.display !== "none" && !e.disabled && !e.readOnly;
@@ -81,12 +84,26 @@ public static class WebLoginScript
         })
         """;
 
-    /// <summary>Script che compila utente e password (stringhe JSON, mai codice).</summary>
-    public static string Fill(string host, string? user, string? password, string? otp = null) =>
-        $"{Body}({Json(Normalize(host))}, {Json(user ?? "")}, {Json(password ?? "")}, true, {Json(otp ?? "")})";
+    /// <summary>Script che compila utente e password (stringhe JSON, mai codice). <paramref name="home"/> è l'indirizzo configurato per l'asset.</summary>
+    public static string Fill(string host, Uri home, string? user, string? password, string? otp = null) =>
+        $"{Body}({Json(Normalize(host))}, {Json(user ?? "")}, {Json(password ?? "")}, true, {Json(otp ?? "")}, {Json(HttpOrigin(home))})";
 
     /// <summary>Script che controlla soltanto se nella pagina c'è un modulo di accesso.</summary>
-    public static string Detect(string host) => $"{Body}({Json(Normalize(host))}, \"\", \"\", false, \"\")";
+    public static string Detect(string host, Uri home) =>
+        $"{Body}({Json(Normalize(host))}, \"\", \"\", false, \"\", {Json(HttpOrigin(home))})";
+
+    /// <summary>
+    /// La pagina è su una connessione dove si può compilare l'accesso? HTTPS sempre; HTTP solo se è
+    /// esattamente l'indirizzo configurato (stesso schema, host e porta). L'host dell'asset si controlla a parte.
+    /// </summary>
+    public static bool SecurePage(Uri page, Uri home) =>
+        page.Scheme == Uri.UriSchemeHttps
+        || (page.Scheme == Uri.UriSchemeHttp && string.Equals(Origin(page), HttpOrigin(home), StringComparison.Ordinal));
+
+    /// <summary>Origine HTTP ammessa (come location.origin), vuota se l'indirizzo configurato è HTTPS.</summary>
+    public static string HttpOrigin(Uri home) => home.Scheme == Uri.UriSchemeHttp ? Origin(home) : "";
+
+    private static string Origin(Uri uri) => uri.GetLeftPart(UriPartial.Authority).ToLowerInvariant();
 
     /// <summary>Risultato di ExecuteScriptAsync (stringa JSON) → esito.</summary>
     public static WebLoginFill Parse(string? result) => result switch

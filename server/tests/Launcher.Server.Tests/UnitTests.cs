@@ -211,7 +211,7 @@ public sealed class ConnectionResolverTests
     public void Gateway_is_no_longer_guessed_from_the_address_book_name()
     {
         // Dispositivo RustDesk con lo stesso nome dell'asset: dalla 1.5.3 non diventa il gateway.
-        var peers = new[] { new CachedPeer { Id = "987654321", Hostname = "SRV01.dominio.local" } };
+        var peers = new[] { new CachedPeer { Id = "987654321", Hostname = "SRV01.dominio.local" }, new CachedPeer { Id = "111", Hostname = "JUMP" } };
 
         var withCompany = ConnectionResolver.Resolve(Asset(), Context(peers: peers, company: new CompanySetting { CompanyId = 1, GatewayPeerId = "111" })).Primary!;
         Assert.Equal(("111", "10.0.0.10"), (withCompany.GatewayPeerId, withCompany.Host));
@@ -219,6 +219,26 @@ public sealed class ConnectionResolverTests
         var alone = ConnectionResolver.Resolve(Asset(), Context(peers: peers)).Primary!;
         Assert.Null(alone.GatewayPeerId);
         Assert.Contains("Nessun gateway RustDesk", alone.Issues);
+    }
+
+    [Fact]
+    public void Gateway_missing_from_the_address_book_gets_no_tunnel()
+    {
+        // ID salvato (o letto da Hudu) che nella rubrica non c'è più: niente tunnel né password RustDesk.
+        var ctx = Context(
+            peers: [new CachedPeer { Id = "111222333", Hostname = "JUMP" }],
+            company: new CompanySetting { CompanyId = 1, GatewayPeerId = "999888777" });
+
+        var primary = ConnectionResolver.Resolve(Asset(), ctx).Primary!;
+
+        Assert.Null(primary.GatewayPeerId);
+        Assert.False(primary.CanConnect);
+        Assert.True(primary.CanConnectDirect);
+        Assert.Contains("Gateway non presente nella rubrica RustDesk: tunnel bloccato", primary.Issues);
+
+        // Rubrica mai letta (RustDesk senza API): nessun elenco con cui confrontare, il gateway resta.
+        var unknownBook = ConnectionResolver.Resolve(Asset(), Context(company: new CompanySetting { CompanyId = 1, GatewayPeerId = "999888777" })).Primary!;
+        Assert.Equal("999888777", unknownBook.GatewayPeerId);
     }
 
     [Fact]
@@ -358,7 +378,7 @@ public sealed class ConnectionResolverTests
     public void Manual_settings_override_everything()
     {
         var ctx = Context(
-            peers: [new CachedPeer { Id = "987654321", Hostname = "SRV01" }],
+            peers: [new CachedPeer { Id = "987654321", Hostname = "SRV01" }, new CachedPeer { Id = "555", Hostname = "JUMP" }],
             passwords: [new CachedPassword { Id = 7, CompanyId = 1, Name = "root", RelatedAssets = "100" }],
             setting: new AssetSetting { AssetId = 100, Host = "10.9.9.9", Port = 2222, Protocol = ConnectionProtocol.Ssh, GatewayPeerId = "555", PasswordId = 7 });
 

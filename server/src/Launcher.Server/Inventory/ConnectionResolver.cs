@@ -513,7 +513,10 @@ public static class ConnectionResolver
         }
         else if (ctx.Peers.Count > 0 && !ctx.Peers.ContainsKey(gateway))
         {
-            issues.Add("Gateway non presente nella rubrica RustDesk");
+            // La rubrica è l'elenco dei jump host ammessi: un ID che non c'è più (dispositivo tolto, ID cambiato o
+            // riassegnato) non riceve il tunnel né la password RustDesk. Resta la connessione diretta.
+            issues.Add("Gateway non presente nella rubrica RustDesk: tunnel bloccato");
+            (gateway, gatewaySource) = (null, null);
         }
 
         CachedPassword? password = null;

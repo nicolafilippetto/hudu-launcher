@@ -46,15 +46,35 @@ public static class PersonalCredentialDialog
             passwordText.Visibility = Visibility.Collapsed;
             password.Visibility = Visibility.Visible;
         };
-        var otp = new TextBox { Margin = new Thickness(0, 4, 0, 0) };
+        // Il segreto OTP vale quanto la password (genera i codici per sempre): nascosto come lei, con "Mostra".
+        var otp = new PasswordBox { Margin = new Thickness(0, 4, 0, 0) };
+        var otpVisible = new TextBox { Margin = new Thickness(0, 4, 0, 0), Visibility = Visibility.Collapsed };
+        var showOtp = new CheckBox { Content = "Mostra", Margin = new Thickness(0, 4, 0, 0) };
+        string OtpValue() => showOtp.IsChecked == true ? otpVisible.Text : otp.Password;
         var otpPreview = new TextBlock { Opacity = 0.7, Margin = new Thickness(0, 4, 0, 0), TextWrapping = TextWrapping.Wrap };
         var removeOtp = new CheckBox { Content = "Togli il codice OTP salvato", Visibility = info.HasOtp ? Visibility.Visible : Visibility.Collapsed, Margin = new Thickness(0, 6, 0, 0) };
-        otp.TextChanged += (_, _) =>
+        void UpdateOtpPreview()
         {
-            var code = Totp.Compute(otp.Text, DateTimeOffset.UtcNow);
-            otpPreview.Text = otp.Text.Trim().Length == 0
+            var value = OtpValue();
+            var code = Totp.Compute(value, DateTimeOffset.UtcNow);
+            otpPreview.Text = value.Trim().Length == 0
                 ? (info.HasOtp ? "Vuoto: resta il segreto OTP già salvato." : "Facoltativo: il segreto (base32) o l'indirizzo otpauth:// del QR code.")
                 : code is { } c ? $"Codice attuale: {c.Code} (controlla che sia uguale a quello della tua app)" : "Segreto non valido: serve il testo base32 o l'indirizzo otpauth://.";
+        }
+        otp.PasswordChanged += (_, _) => UpdateOtpPreview();
+        otpVisible.TextChanged += (_, _) => UpdateOtpPreview();
+        showOtp.Checked += (_, _) =>
+        {
+            otpVisible.Text = otp.Password;
+            otp.Visibility = Visibility.Collapsed;
+            otpVisible.Visibility = Visibility.Visible;
+        };
+        showOtp.Unchecked += (_, _) =>
+        {
+            otp.Password = otpVisible.Text;
+            otpVisible.Text = "";
+            otpVisible.Visibility = Visibility.Collapsed;
+            otp.Visibility = Visibility.Visible;
         };
         var error = new TextBlock { Foreground = System.Windows.Media.Brushes.IndianRed, TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed, Margin = new Thickness(0, 8, 0, 0) };
         var save = new Button { Content = "Salva nel Launcher", IsDefault = true, Padding = new Thickness(16, 4, 16, 4), Margin = new Thickness(0, 0, 8, 0) };
@@ -64,7 +84,7 @@ public static class PersonalCredentialDialog
         save.Click += (_, _) =>
         {
             var secret = showPassword.IsChecked == true ? passwordText.Text : password.Password;
-            var otpText = otp.Text.Trim();
+            var otpText = OtpValue().Trim();
             if (!info.Saved && secret.Length == 0)
             {
                 error.Text = "Scrivi la password.";
@@ -105,6 +125,8 @@ public static class PersonalCredentialDialog
         panel.Children.Add(showPassword);
         panel.Children.Add(new TextBlock { Text = "Codice OTP (2FA)", FontWeight = FontWeights.SemiBold });
         panel.Children.Add(otp);
+        panel.Children.Add(otpVisible);
+        panel.Children.Add(showOtp);
         panel.Children.Add(otpPreview);
         panel.Children.Add(removeOtp);
         panel.Children.Add(error);
@@ -115,7 +137,7 @@ public static class PersonalCredentialDialog
         window.Content = panel;
         window.Loaded += (_, _) =>
         {
-            otp.Text = "";
+            otp.Password = "";
             otpPreview.Text = info.HasOtp ? "Vuoto: resta il segreto OTP già salvato." : "Facoltativo: il segreto (base32) o l'indirizzo otpauth:// del QR code.";
             if (username.Text.Length == 0)
             {

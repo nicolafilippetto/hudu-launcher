@@ -65,10 +65,15 @@ server (se la licenza lo consente), rotazione periodica, alert sugli accessi API
   `personal.save`, `personal.rename`, `personal.companies`, `personal.remove`.
 - **Accessi di emergenza**: utenti locali, sempre admin, password + MFA TOTP, solo da reti interne: la
   rete si controlla alla password, ai passi MFA e a ogni richiesta della sessione (al massimo 4 ore).
-  Cambio password o MFA chiudono le sessioni aperte (security stamp); i codici MFA errati contano per il
-  blocco anche alla prima configurazione.
+  Cambio password o MFA chiudono le sessioni aperte (security stamp) e anche i passi MFA a metà: chi
+  conosceva la vecchia password non può configurare la propria app di autenticazione dopo un reset. I
+  codici MFA errati contano per il blocco anche alla prima configurazione. La compilazione delle pagine
+  web degli admin di emergenza ricontrolla a ogni richiesta che la rete sia ancora tra quelle ammesse.
 - **Connessioni aggiuntive e console**: solo indirizzi che Hudu associa all'asset (IP e FQDN dell'IPAM,
-  campi del layout, console di Hudu); gateway scritti a mano solo dalla rubrica RustDesk. La password
+  campi del layout, console di Hudu); gateway scritti a mano solo dalla rubrica RustDesk, e un gateway
+  che nella rubrica non c'è più (dispositivo tolto, ID cambiato) non riceve il tunnel né la password
+  RustDesk: resta solo la connessione diretta. L'elenco della rubrica lo vede solo chi può modificare le
+  connessioni. La password
   di Hudu parte solo verso indirizzi di Hudu: connessioni salvate prima con un host diverso si aprono
   senza credenziale. Ogni modifica registra host, credenziale e gateway delle connessioni.
   Il tunnel va sempre all'IP; il "nome per il browser" (FQDN) cambia solo l'indirizzo della pagina: il
@@ -138,7 +143,9 @@ server (se la licenza lo consente), rotazione periodica, alert sugli accessi API
   si sostituisce tenendo la copia precedente (`.bak`); un file illeggibile non si sovrascrive, si mette
   da parte e si riparte dalla copia; un file di un Launcher più recente si usa in sola lettura. Le
   connessioni del portale non finiscono mai in questo file. Con `QuickConnect = 0` il file non si legge
-  nemmeno; con `LocalPasswords = 0` le password non si salvano.
+  nemmeno; con `LocalPasswords = 0` le password non si salvano e quelle salvate prima del criterio (anche
+  le chiavi SSH) non si usano più. Se il criterio `LocalPasswordsPortal = 1` impone la chiave del portale
+  e il portale non è configurato, non si salva niente (nessun ripiego su Windows).
 - **Preferiti e recenti del portale nel pannello**: il Launcher chiede `POST /api/connector/connections`
   con il token Microsoft 365 dell'utente (stessa autorizzazione delle altre chiamate del Launcher,
   limite di richieste personale): firmato da Entra, del tenant del portale, con lo scope del Launcher e
@@ -208,7 +215,9 @@ server (se la licenza lo consente), rotazione periodica, alert sugli accessi API
   admin locali, lo stesso indirizzo); opzione dell'asset e credenziali si ricontrollano in quel
   momento, la password si legge da Hudu nel container (la chiave API non esce mai) e ogni richiesta
   è nel registro (`web.login`, rifiuti in `web.login.reject`). Il Launcher la scrive solo nei campi
-  di una pagina sull'host dell'asset e non la conserva; gli strumenti per sviluppatori sono spenti.
+  di una pagina sull'host dell'asset, in HTTPS oppure all'esatto indirizzo HTTP configurato (stesso
+  schema, host e porta: una pagina che scende da HTTPS a HTTP o un altro servizio HTTP sullo stesso
+  host non la ricevono), e non la conserva; gli strumenti per sviluppatori sono spenti.
   Gli URL con utente e password vengono rifiutati. Ogni scheda ha un profilo del browser proprio (cookie
   separati tra clienti con gli stessi IP), cancellato alla chiusura salvo l'opzione "Ricorda per
   questo asset"; salvataggio password e compilazione automatica sono spenti. Il proxy SOCKS5 della
@@ -263,7 +272,17 @@ di prova iniziali.
 
 I risultati di Semgrep e CodeQL sono in **Security → Code scanning**. Le azioni di GitHub sono
 fissate per hash del commit e Dependabot propone gli aggiornamenti dopo 7 giorni dall'uscita
-(gli aggiornamenti di sicurezza subito). Copertura di Dependabot:
+(gli aggiornamenti di sicurezza subito).
+
+Le librerie NuGet sono fissate anche dai lock file (`packages.lock.json`, uno per progetto): versione
+esatta e hash di ogni pacchetto, comprese le dipendenze indirette. Nella pipeline e nell'immagine Docker
+il restore è bloccato: un pacchetto diverso da quello registrato (stessa versione ma contenuto cambiato,
+o una dipendenza indiretta risolta in un altro modo) fa fallire la build. Dependabot aggiorna i lock file
+nelle sue pull request; dopo una modifica a mano di un `PackageReference` si rigenerano con
+`dotnet restore --force-evaluate` sulla soluzione (`server/Launcher.slnx` o
+`connector/Launcher.Connector.slnx`).
+
+Copertura di Dependabot:
 
 | Cosa | Dove | Note |
 |---|---|---|
@@ -329,6 +348,10 @@ riguarda lo scambio di chiavi, non i certificati, che restano quelli attuali.
   va a `sudo -S` nell'input del comando, mai nella riga di comando; i percorsi viaggiano in base64 e
   non diventano mai codice di shell. Il file da caricare passa da una cartella temporanea privata
   dell'utente (`mktemp -d`), cancellata subito dopo. Funziona solo dove l'utente può già usare sudo.
+- **Download nella cartella del PC**: i nomi dei file del server diventano nomi validi su Windows
+  e non escono dalla cartella scelta; se dentro di essa una cartella o un file da scrivere esiste già
+  come collegamento simbolico o giunzione, il download si ferma invece di scrivere nella posizione
+  a cui punta (la cartella scelta dal tecnico vale com'è; i segnaposto di OneDrive non sono collegamenti).
 - **Password delle connessioni locali (DPAPI)**: proteggono dalla copia del file (backup, altro PC,
   altro utente), non da un programma che gira come lo stesso utente, che può chiedere a Windows di
   decifrarle (per questo le credenziali personali usano invece una chiave del portale). Sono pensate

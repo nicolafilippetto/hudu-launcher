@@ -4,6 +4,9 @@
   <PropertyGroup>
     <TargetFramework>net11.0</TargetFramework>
     <RootNamespace>Launcher.Connector.Core</RootNamespace>
+    <!-- Il Launcher si pubblica per win-x64 e la piattaforma arriva anche qui: senza, il restore bloccato sul
+         lock file fallirebbe. Riguarda solo il restore: la libreria resta portabile e testabile su Linux. -->
+    <RuntimeIdentifiers>win-x64</RuntimeIdentifiers>
   </PropertyGroup>
 
   <ItemGroup>
