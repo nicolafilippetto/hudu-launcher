@@ -255,10 +255,10 @@ public sealed class IndexModel(InventoryService inventory, AppDbContext db, Audi
         var host = ParseHost(form.Host, "Indirizzo", errors);
         var previousHost = await db.AssetSettings.AsNoTracking().Where(s => s.AssetId == asset.Id).Select(s => s.Host).FirstOrDefaultAsync(ct);
         if (host is not null && !string.Equals(host, ConnectionResolver.SelfHost, StringComparison.OrdinalIgnoreCase)
-            && !asset.IpamList().Contains(host, StringComparer.OrdinalIgnoreCase)
+            && !asset.AddressList().Contains(host, StringComparer.OrdinalIgnoreCase)
             && !string.Equals(host, previousHost, StringComparison.OrdinalIgnoreCase))
         {
-            // Solo IP dell'IPAM: così gli indirizzi si correggono in Hudu, non nel portale.
+            // Solo IP dell'IPAM (assegnati o correlati all'asset): così gli indirizzi si correggono in Hudu, non nel portale.
             errors.Add($"L'indirizzo {host} non è nell'IPAM di Hudu per questo asset: caricalo in Hudu e premi \"Aggiorna da Hudu\".");
             host = null;
         }

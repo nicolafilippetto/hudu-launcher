@@ -118,7 +118,8 @@ public sealed class SyncService(
                 {
                     if (!asset.Archived)
                     {
-                        assets.Add(ToCached(asset, config, companyNames.GetValueOrDefault(asset.CompanyId), ipam.GetValueOrDefault(asset.Id)));
+                        assets.Add(ToCached(asset, config, companyNames.GetValueOrDefault(asset.CompanyId), ipam.ByAsset.GetValueOrDefault(asset.Id),
+                            ipam.Related.GetValueOrDefault(asset.Id)));
                     }
                 }
             }
@@ -173,7 +174,7 @@ public sealed class SyncService(
 
             var peerCount = peers?.Count ?? await db.Peers.CountAsync(ct);
             var message = $"{companies.Count} clienti, {assets.Count(a => a.IsConnectable)} asset, {passwords.Count} credenziali, "
-                          + $"{ipam.Values.Sum(v => v.Count)} IP dall'IPAM, {peerCount} dispositivi RustDesk";
+                          + $"{ipam.ByAsset.Values.Sum(v => v.Count)} IP dall'IPAM, {peerCount} dispositivi RustDesk";
             var warning = string.Join(" · ", new[] { peerError is null ? null : "RustDesk: " + peerError, ipamError, relationsError }.OfType<string>());
             await UpdateStateAsync(s =>
             {
@@ -258,7 +259,7 @@ public sealed class SyncService(
                 var assets = (await hudu.GetCompanyAssetsAsync(companyId, ct))
                     .Where(a => !a.Archived && a.CompanyId == companyId && configs.TryGetValue(a.LayoutId, out var c)
                                 && (c.Enabled || !string.IsNullOrWhiteSpace(c.RustDeskIdFieldLabel)))
-                    .Select(a => ToCached(a, configs[a.LayoutId], company.Name, ipam.GetValueOrDefault(a.Id)))
+                    .Select(a => ToCached(a, configs[a.LayoutId], company.Name, ipam.ByAsset.GetValueOrDefault(a.Id), ipam.Related.GetValueOrDefault(a.Id)))
                     .ToList();
                 var passwords = (await hudu.GetPasswordInfosAsync(ct, companyId))
                     .Where(p => p.CompanyId == companyId)
@@ -274,7 +275,7 @@ public sealed class SyncService(
                 await db.SaveChangesAsync(ct);
                 await tx.CommitAsync(ct);
 
-                var message = $"{company.Name}: {assets.Count(a => a.IsConnectable)} asset, {passwords.Count} credenziali, {ipam.Values.Sum(v => v.Count)} IP dall'IPAM"
+                var message = $"{company.Name}: {assets.Count(a => a.IsConnectable)} asset, {passwords.Count} credenziali, {ipam.ByAsset.Values.Sum(v => v.Count)} IP dall'IPAM"
                               + string.Concat(new[] { ipamError, relationsError }.OfType<string>().Select(e => " — " + e));
                 await audit.WriteAsync(new AuditEntry("sync.company", requestedBy, CompanyName: company.Name, Details: message), cancellationToken: ct);
                 return new SyncResult(true, message);
@@ -297,22 +298,62 @@ public sealed class SyncService(
     /// IPAM di Hudu: gli indirizzi di ogni asset. Se l'endpoint non risponde si tengono quelli già in
     /// cache, così gli asset non risultano di colpo senza IP.
     /// </summary>
-    private async Task<(Dictionary<int, List<HuduIpAddress>> ByAsset, string? Error)> ReadIpamAsync(HuduClient hudu, int? companyId, CancellationToken ct)
+    /// <summary>IP dell'IPAM per asset: assegnati all'asset e correlati ("related") all'asset.</summary>
+    internal sealed record IpamData(Dictionary<int, List<HuduIpAddress>> ByAsset, Dictionary<int, List<HuduIpAddress>> Related);
+
+    private async Task<(IpamData Ipam, string? Error)> ReadIpamAsync(HuduClient hudu, int? companyId, CancellationToken ct)
     {
+        IReadOnlyList<HuduIpAddress> all;
         try
         {
-            return (GroupAddresses(await hudu.GetIpAddressesAsync(ct, companyId)), null);
+            all = await hudu.GetIpAddressesAsync(ct, companyId);
         }
         catch (HuduException ex)
         {
             logger.LogWarning(ex, "IPAM di Hudu non letto, restano gli IP in cache");
-            await using var db = await dbFactory.CreateDbContextAsync(ct);
-            var cached = await db.Assets.AsNoTracking()
-                .Where(a => a.IpamAddresses != null && (companyId == null || a.CompanyId == companyId))
-                .ToListAsync(ct);
-            var previous = cached.ToDictionary(a => a.Id, a => a.IpamList().Select(ip => new HuduIpAddress(ip, null, a.FqdnFor(ip), a.Id, a.CompanyId)).ToList());
-            return (previous, "IPAM non letto: " + ex.Message);
+            var cached = await CachedAddressesAsync(companyId, ct);
+            return (cached, "IPAM non letto: " + ex.Message);
         }
+
+        try
+        {
+            return (new IpamData(GroupAddresses(all), GroupRelated(all, await hudu.GetIpRelationsAsync(ct))), null);
+        }
+        catch (HuduException ex)
+        {
+            logger.LogWarning(ex, "IP correlati agli asset non letti da Hudu, restano quelli in cache");
+            var cached = await CachedAddressesAsync(companyId, ct);
+            return (new IpamData(GroupAddresses(all), cached.Related), "IP correlati (related) non letti: " + ex.Message);
+        }
+    }
+
+    /// <summary>IP già in cache, usati quando Hudu non risponde.</summary>
+    private async Task<IpamData> CachedAddressesAsync(int? companyId, CancellationToken ct)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        var cached = await db.Assets.AsNoTracking()
+            .Where(a => (a.IpamAddresses != null || a.RelatedAddresses != null) && (companyId == null || a.CompanyId == companyId))
+            .ToListAsync(ct);
+        return new IpamData(
+            cached.Where(a => a.IpamAddresses != null)
+                .ToDictionary(a => a.Id, a => a.IpamList().Select(ip => new HuduIpAddress(ip, null, a.FqdnFor(ip), a.Id, a.CompanyId)).ToList()),
+            cached.Where(a => a.RelatedAddresses != null)
+                .ToDictionary(a => a.Id, a => a.RelatedList().Select(ip => new HuduIpAddress(ip, null, null, null, a.CompanyId)).ToList()));
+    }
+
+    /// <summary>IP dell'IPAM correlati a ogni asset (relazioni di Hudu), dal più recente elenco dell'IPAM.</summary>
+    internal static Dictionary<int, List<HuduIpAddress>> GroupRelated(IEnumerable<HuduIpAddress> addresses, IEnumerable<(int IpId, int AssetId)> relations)
+    {
+        var byId = addresses.Where(a => a.Id > 0 && HostParser.ExtractHost(a.Address) is not null)
+            .GroupBy(a => a.Id)
+            .ToDictionary(g => g.Key, g => g.First());
+        return relations
+            .Where(r => byId.ContainsKey(r.IpId))
+            .GroupBy(r => r.AssetId)
+            .ToDictionary(g => g.Key, g => g.Select(r => byId[r.IpId])
+                .DistinctBy(a => HostParser.ExtractHost(a.Address), StringComparer.OrdinalIgnoreCase)
+                .OrderBy(a => HostParser.ExtractHost(a.Address), StringComparer.OrdinalIgnoreCase)
+                .ToList());
     }
 
     /// <summary>
@@ -406,7 +447,8 @@ public sealed class SyncService(
         return existing;
     }
 
-    internal static CachedAsset ToCached(HuduAsset asset, LayoutConfig config, string? companyName, IReadOnlyList<HuduIpAddress>? ipam = null)
+    internal static CachedAsset ToCached(HuduAsset asset, LayoutConfig config, string? companyName, IReadOnlyList<HuduIpAddress>? ipam = null,
+        IReadOnlyList<HuduIpAddress>? related = null)
     {
         string? Field(string? label) =>
             label is not null && asset.Fields.TryGetValue(label, out var value) && !string.IsNullOrWhiteSpace(value) ? value.Trim() : null;
@@ -420,6 +462,15 @@ public sealed class SyncService(
             .Select(a => (Ip: HostParser.ExtractHost(a.Address), Fqdn: CleanFqdn(a.Fqdn)))
             .Where(a => a.Ip is not null && a.Fqdn is not null)
             .DistinctBy(a => a.Ip, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        // IP correlati all'asset in Hudu: solo dell'IPAM dello stesso cliente (la credenziale non va mai
+        // verso indirizzi di un altro cliente) e non già assegnati all'asset.
+        var relatedIps = (related ?? [])
+            .Where(a => a.CompanyId == asset.CompanyId)
+            .Select(a => HostParser.ExtractHost(a.Address))
+            .OfType<string>()
+            .Where(a => !ipamIps.Contains(a, StringComparer.OrdinalIgnoreCase))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
         var hostname = Field(config.HostnameFieldLabel) ?? fqdns.Select(f => HostParser.ExtractHost(f.Fqdn)).FirstOrDefault(h => h is not null);
         var os = Field(config.OsFieldLabel);
@@ -437,12 +488,13 @@ public sealed class SyncService(
             Hostname = hostname,
             PrimaryIp = ip,
             IpamAddresses = ipamIps.Count == 0 ? null : string.Join('\n', ipamIps),
+            RelatedAddresses = relatedIps.Count == 0 ? null : string.Join('\n', relatedIps),
             IpamFqdns = fqdns.Count == 0 ? null : string.Join('\n', fqdns.Select(f => $"{f.Ip} {f.Fqdn}")),
             OperatingSystem = os,
             ConsoleAddress = console,
             RustDeskId = string.IsNullOrEmpty(rustDeskId) ? null : rustDeskId,
             IsConnectable = config.Enabled,
-            SearchText = Normalize(string.Join(' ', new[] { asset.Name, hostname, ip, os, companyName }.Concat(ipamIps).Where(s => s is not null).Distinct())),
+            SearchText = Normalize(string.Join(' ', new[] { asset.Name, hostname, ip, os, companyName }.Concat(ipamIps).Concat(relatedIps).Where(s => s is not null).Distinct())),
         };
     }
 

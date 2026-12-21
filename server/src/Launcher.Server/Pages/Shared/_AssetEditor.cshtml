@@ -17,10 +17,14 @@
         _ => $"{linked.Count} collegate: sceglierne una",
     };
     var ipam = asset.IpamList();
+    var related = asset.RelatedList();
+    // Scelte possibili: IP assegnati all'asset nell'IPAM, poi quelli correlati in Hudu.
+    var choices = asset.AddressList();
+    string IpLabel(string ip) => related.Contains(ip, StringComparer.OrdinalIgnoreCase) && !ipam.Contains(ip, StringComparer.OrdinalIgnoreCase) ? $"{ip} (correlato in Hudu)" : ip;
     var (autoHost, _) = ConnectionResolver.ResolveHost(null, asset);
     var fqdn = asset.FqdnFor(setting?.Host ?? autoHost);
     var isSelfHost = string.Equals(setting?.Host, ConnectionResolver.SelfHost, StringComparison.OrdinalIgnoreCase);
-    var legacyHost = setting?.Host is { } h && !isSelfHost && !ipam.Contains(h, StringComparer.OrdinalIgnoreCase) ? h : null;
+    var legacyHost = setting?.Host is { } h && !isSelfHost && !choices.Contains(h, StringComparer.OrdinalIgnoreCase) ? h : null;
     var autoGateway = setting?.GatewayPeerId is null && primary?.GatewayPeerId is not null
         ? $"Automatico: {primary.GatewayPeerId} ({primary.GatewaySource})"
         : setting?.NoGateway == true ? "Nessun gateway: solo connessione diretta"
@@ -31,7 +35,7 @@
     var primaryIp = setting?.Host ?? autoHost;
     // IP salvato che non è più (o non è mai stato) nell'IPAM: resta visibile per poterlo cambiare.
     string? Legacy(string? saved) =>
-        saved is not null && !ipam.Contains(saved, StringComparer.OrdinalIgnoreCase)
+        saved is not null && !choices.Contains(saved, StringComparer.OrdinalIgnoreCase)
             && !string.Equals(saved, ConnectionResolver.SelfHost, StringComparison.OrdinalIgnoreCase) ? saved : null;
 }
 @functions {
@@ -81,6 +85,10 @@
 
     <div class="hudu-facts">
         <div><span>IP nell'IPAM di Hudu</span><strong class="mono" title="@string.Join(", ", ipam)">@(ipam.Count == 0 ? "—" : string.Join(", ", ipam))</strong></div>
+        @if (related.Count > 0)
+        {
+            <div><span>IP correlati in Hudu</span><strong class="mono" title="Collegati all'asset come elementi correlati: si possono scegliere, non sono mai l'indirizzo automatico">@string.Join(", ", related)</strong></div>
+        }
         <div><span>Sistema operativo</span><strong>@(asset.OperatingSystem ?? "—")</strong></div>
         <div><span>Hostname</span><strong class="mono">@(asset.Hostname ?? "—")</strong></div>
         @if (Info.RustDeskEnabled)
@@ -149,9 +157,9 @@
                 <span>Indirizzo IP (dall'IPAM)</span>
                 <select class="input mono" name="Host">
                     <option value="">Automatico (@(autoHost ?? "nessun IP"))</option>
-                    @foreach (var ip in ipam)
+                    @foreach (var ip in choices)
                     {
-                        <option value="@ip" selected="@(string.Equals(setting?.Host, ip, StringComparison.OrdinalIgnoreCase))">@ip</option>
+                        <option value="@ip" selected="@(string.Equals(setting?.Host, ip, StringComparison.OrdinalIgnoreCase))">@IpLabel(ip)</option>
                     }
                     @if (Info.RustDeskEnabled)
                     {
@@ -251,9 +259,9 @@
                     <span>Indirizzo IP (dall'IPAM): destinazione del tunnel</span>
                     <select class="input mono" name="@(prefix)Host">
                         <option value="">Come la principale (@(primaryIp ?? "nessun IP"))</option>
-                        @foreach (var ip in ipam)
+                        @foreach (var ip in choices)
                         {
-                            <option value="@ip" selected="@(string.Equals(extra.Host, ip, StringComparison.OrdinalIgnoreCase))">@ip</option>
+                            <option value="@ip" selected="@(string.Equals(extra.Host, ip, StringComparison.OrdinalIgnoreCase))">@IpLabel(ip)</option>
                         }
                         @if (Info.RustDeskEnabled)
                         {
@@ -348,9 +356,9 @@
                     <span>Indirizzo IP (dall'IPAM): destinazione del tunnel</span>
                     <select class="input mono" name="Console.Host">
                         <option value="">Come in Hudu (@(hudu?.Host ?? "nessuna console in Hudu"))</option>
-                        @foreach (var ip in ipam)
+                        @foreach (var ip in choices)
                         {
-                            <option value="@ip" selected="@(string.Equals(row?.Host, ip, StringComparison.OrdinalIgnoreCase))">@ip</option>
+                            <option value="@ip" selected="@(string.Equals(row?.Host, ip, StringComparison.OrdinalIgnoreCase))">@IpLabel(ip)</option>
                         }
                         @if (Info.RustDeskEnabled)
                         {
@@ -441,9 +449,9 @@
                     <span>Indirizzo IP (dall'IPAM): destinazione del tunnel</span>
                     <select class="input mono" name="Extras[__i__].Host">
                         <option value="">Come la principale (@(primaryIp ?? "nessun IP"))</option>
-                        @foreach (var ip in ipam)
+                        @foreach (var ip in choices)
                         {
-                            <option value="@ip" selected="@(string.Equals((string?)null, ip, StringComparison.OrdinalIgnoreCase))">@ip</option>
+                            <option value="@ip" selected="@(string.Equals((string?)null, ip, StringComparison.OrdinalIgnoreCase))">@IpLabel(ip)</option>
                         }
                         @if (Info.RustDeskEnabled)
                         {

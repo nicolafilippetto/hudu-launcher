@@ -72,6 +72,7 @@ server (se la licenza lo consente), rotazione periodica, alert sugli accessi API
   codici MFA errati contano per il blocco anche alla prima configurazione. La compilazione delle pagine
   web degli admin di emergenza ricontrolla a ogni richiesta che la rete sia ancora tra quelle ammesse.
 - **Connessioni aggiuntive e console**: solo indirizzi che Hudu associa all'asset (IP e FQDN dell'IPAM,
+  compresi gli IP correlati all'asset, solo se sono nell'IPAM dello stesso cliente,
   campi del layout, console di Hudu); gateway scritti a mano solo dalla rubrica RustDesk, e un gateway
   che nella rubrica non c'è più (dispositivo tolto, ID cambiato) non riceve il tunnel né la password
   RustDesk: resta solo la connessione diretta. L'elenco della rubrica lo vede solo chi può modificare le

@@ -23,7 +23,7 @@ public sealed record HuduAsset(
 public sealed record HuduPasswordInfo(int Id, int CompanyId, string Name, string? Username, string? Url, string? PasswordableType, int? PasswordableId);
 
 /// <summary>Indirizzo IP dell'IPAM di Hudu, collegato a un asset.</summary>
-public sealed record HuduIpAddress(string Address, string? Status, string? Fqdn, int? AssetId, int CompanyId);
+public sealed record HuduIpAddress(string Address, string? Status, string? Fqdn, int? AssetId, int CompanyId, int Id = 0);
 
 /// <param name="OtpSecret">Segreto OTP salvato in Hudu: resta nel portale, che ne calcola solo il codice.</param>
 public sealed record HuduCredential(int Id, int CompanyId, string Name, string? Username, string? Password, string? Url, string? OtpSecret = null);
@@ -217,7 +217,44 @@ public sealed class HuduClient(IHttpClientFactory httpFactory, SettingsService s
         return [.. result];
     }
 
-    /// <summary>Indirizzi dell'IPAM (Hudu → IPAM) collegati a un asset; tutti o di un solo cliente.</summary>
+    /// <summary>
+    /// IP dell'IPAM collegati a un asset come elementi correlati ("related"), nei due versi: un IP
+    /// pubblico può restare assegnato al firewall nell'IPAM ed essere correlato ai server dietro il NAT.
+    /// </summary>
+    public async Task<IReadOnlyList<(int IpId, int AssetId)>> GetIpRelationsAsync(CancellationToken ct)
+    {
+        var result = new HashSet<(int, int)>();
+        foreach (var (from, to) in new[] { ("IpAddress", "Asset"), ("Asset", "IpAddress") })
+        {
+            await foreach (var item in GetPagedAsync("relations", "relations", $"fromable_type={from}&toable_type={to}", ct))
+            {
+                var fromType = GetString(item, "fromable_type");
+                var toType = GetString(item, "toable_type");
+                var fromId = GetInt(item, "fromable_id");
+                var toId = GetInt(item, "toable_id");
+                if (fromId is not > 0 || toId is not > 0)
+                {
+                    continue;
+                }
+
+                if (string.Equals(fromType, "IpAddress", StringComparison.Ordinal) && string.Equals(toType, "Asset", StringComparison.Ordinal))
+                {
+                    result.Add((fromId.Value, toId.Value));
+                }
+                else if (string.Equals(fromType, "Asset", StringComparison.Ordinal) && string.Equals(toType, "IpAddress", StringComparison.Ordinal))
+                {
+                    result.Add((toId.Value, fromId.Value));
+                }
+            }
+        }
+
+        return [.. result];
+    }
+
+    /// <summary>
+    /// Indirizzi dell'IPAM, tutti o di un solo cliente. <see cref="HuduIpAddress.AssetId"/> è null per
+    /// quelli senza asset assegnato (possono essere correlati a un asset).
+    /// </summary>
     public async Task<IReadOnlyList<HuduIpAddress>> GetIpAddressesAsync(CancellationToken ct, int? companyId = null)
     {
         // Questo endpoint non accetta page/page_size (risponde 400) e restituisce tutto in un array.
@@ -236,12 +273,13 @@ public sealed class HuduClient(IHttpClientFactory httpFactory, SettingsService s
             var address = GetString(item, "address");
             var assetId = GetInt(item, "asset_id");
             var discarded = item.TryGetProperty("discarded_at", out var d) && d.ValueKind == JsonValueKind.String;
-            if (string.IsNullOrWhiteSpace(address) || assetId is null or 0 || discarded)
+            if (string.IsNullOrWhiteSpace(address) || discarded)
             {
                 continue;
             }
 
-            result.Add(new HuduIpAddress(address.Trim(), GetString(item, "status"), GetString(item, "fqdn"), assetId, GetInt(item, "company_id") ?? 0));
+            result.Add(new HuduIpAddress(address.Trim(), GetString(item, "status"), GetString(item, "fqdn"), assetId is > 0 ? assetId : null,
+                GetInt(item, "company_id") ?? 0, GetInt(item, "id") ?? 0));
         }
 
         return result;

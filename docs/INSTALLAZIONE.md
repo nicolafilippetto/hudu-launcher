@@ -275,7 +275,10 @@ leggono più (vanno reinseriti dalla sezione admin).
    IP Addresses) e il layout va abilitato. Nell'editor di un asset si sceglie solo tra gli IP
    dell'IPAM; se l'asset non ne ha, il portale lo segnala ("va caricato") e usa per ora il campo
    IP del layout; se ne ha più di uno, chiede di scegliere quello giusto (vale il campo IP del
-   layout, se coincide con uno di questi). Dopo una modifica in Hudu, **Aggiorna da Hudu** nella
+   layout, se coincide con uno di questi). Si possono scegliere anche gli IP dell'IPAM dello stesso
+   cliente collegati all'asset solo come elementi correlati (*Related Items*), per esempio l'IP
+   pubblico della WAN assegnato al firewall ma usato per raggiungere un servizio pubblicato dal WAF:
+   compaiono come "correlato in Hudu" e non sono mai l'indirizzo automatico. Dopo una modifica in Hudu, **Aggiorna da Hudu** nella
    pagina del cliente rilegge subito solo quel cliente (al massimo una volta al minuto).
    Le **credenziali** si scelgono solo tra le password collegate all'asset in Hudu: quella
    assegnata (creata dentro l'asset, ★) o quelle *related* nella barra di destra (↔), anche se

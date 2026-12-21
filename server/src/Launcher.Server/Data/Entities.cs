@@ -211,6 +211,18 @@ public sealed class CachedAsset
     public IReadOnlyList<string> IpamList() =>
         string.IsNullOrEmpty(IpamAddresses) ? [] : IpamAddresses.Split('\n', StringSplitOptions.RemoveEmptyEntries);
 
+    /// <summary>
+    /// IP dell'IPAM dello stesso cliente correlati all'asset in Hudu ("related"), uno per riga, senza
+    /// quelli già assegnati all'asset. Si possono scegliere ma non sono mai l'indirizzo automatico.
+    /// </summary>
+    public string? RelatedAddresses { get; set; }
+
+    public IReadOnlyList<string> RelatedList() =>
+        string.IsNullOrEmpty(RelatedAddresses) ? [] : RelatedAddresses.Split('\n', StringSplitOptions.RemoveEmptyEntries);
+
+    /// <summary>Tutti gli IP di Hudu che si possono scegliere: assegnati all'asset, poi correlati.</summary>
+    public IReadOnlyList<string> AddressList() => [.. IpamList().Concat(RelatedList()).Distinct(StringComparer.OrdinalIgnoreCase)];
+
     /// <summary>FQDN che l'IPAM di Hudu associa a questo IP, se c'è.</summary>
     public string? FqdnFor(string? ip) =>
         ip is null || string.IsNullOrEmpty(IpamFqdns)
