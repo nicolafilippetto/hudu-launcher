@@ -1048,6 +1048,39 @@ public sealed class IpamTests
     }
 
     [Fact]
+    public void Related_ip_addresses_of_the_same_customer_are_cached_apart()
+    {
+        IReadOnlyList<HuduIpAddress> all =
+        [
+            new HuduIpAddress("10.0.0.5", "assigned", null, 7, 1, Id: 13),
+            // IP pubblico senza asset, correlato al server.
+            new HuduIpAddress("198.51.100.12", "assigned", null, null, 1, Id: 10),
+            // IP assegnato al firewall nell'IPAM e correlato anche al server.
+            new HuduIpAddress("198.51.100.13", "assigned", null, 99, 1, Id: 11),
+            // IP di un altro cliente: non diventa mai un indirizzo dell'asset.
+            new HuduIpAddress("203.0.113.5", "assigned", null, null, 2, Id: 12),
+        ];
+        var related = SyncService.GroupRelated(all, [(10, 7), (11, 7), (12, 7), (13, 7), (404, 7)]);
+        var config = new LayoutConfig { LayoutId = 5, LayoutName = "Physical Server", Enabled = true };
+        var asset = new HuduAsset(7, 1, 5, "SRV-01", null, false, new Dictionary<string, string?>());
+
+        var cached = SyncService.ToCached(asset, config, "Cliente di prova", SyncService.GroupAddresses(all)[7], related[7]);
+
+        Assert.Equal(["10.0.0.5"], cached.IpamList());
+        Assert.Equal(["198.51.100.12", "198.51.100.13"], cached.RelatedList());
+        Assert.Equal(["10.0.0.5", "198.51.100.12", "198.51.100.13"], cached.AddressList());
+        Assert.Contains("198.51.100.12", cached.SearchText, StringComparison.Ordinal);
+        Assert.DoesNotContain("203.0.113.5", cached.SearchText, StringComparison.Ordinal);
+
+        // L'automatico resta l'IP assegnato; quelli correlati si scelgono e ricevono la credenziale.
+        Assert.Equal(("10.0.0.5", null), ConnectionResolver.ResolveHost(null, cached));
+        Assert.Equal(("198.51.100.12", null), ConnectionResolver.ResolveHost("198.51.100.12", cached));
+        Assert.Contains("198.51.100.13", ConnectionResolver.HuduHosts(cached));
+        Assert.DoesNotContain("203.0.113.5", ConnectionResolver.HuduHosts(cached));
+        Assert.NotNull(ConnectionResolver.ResolveHost("203.0.113.5", cached).Issue);
+    }
+
+    [Fact]
     public void Single_ipam_address_is_used_even_if_the_layout_field_differs() =>
         Assert.Equal(("10.9.9.9", null), ConnectionResolver.ResolveHost(null, Asset("10.0.0.5", "10.9.9.9")));
 

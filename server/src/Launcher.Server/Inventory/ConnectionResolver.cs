@@ -329,14 +329,14 @@ public static class ConnectionResolver
     }
 
     /// <summary>
-    /// Indirizzi dell'asset che vengono da Hudu: IP e FQDN dell'IPAM, IP e hostname dei campi del layout,
+    /// Indirizzi dell'asset che vengono da Hudu: IP e FQDN dell'IPAM (assegnati o correlati), IP e hostname dei campi del layout,
     /// console, e localhost (dispositivo che è il proprio jump host). Solo verso questi si invia la credenziale
     /// e solo questi si possono scegliere per le connessioni aggiuntive e la console.
     /// </summary>
     public static IReadOnlySet<string> HuduHosts(CachedAsset asset)
     {
         var hosts = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { SelfHost, "127.0.0.1", "::1" };
-        foreach (var ip in asset.IpamList())
+        foreach (var ip in asset.AddressList())
         {
             hosts.Add(ip);
         }
@@ -568,9 +568,10 @@ public static class ConnectionResolver
 
         if (chosen is not null)
         {
-            return ipam.Count == 0
-                ? (chosen, "IP non presente nell'IPAM di Hudu: va caricato")
-                : ipam.Contains(chosen, StringComparer.OrdinalIgnoreCase) ? (chosen, null) : (chosen, "IP scelto non più presente nell'IPAM di Hudu");
+            // Si può scegliere anche un IP correlato all'asset in Hudu; l'automatico resta tra quelli assegnati.
+            return asset.AddressList().Contains(chosen, StringComparer.OrdinalIgnoreCase) ? (chosen, null)
+                : ipam.Count == 0 ? (chosen, "IP non presente nell'IPAM di Hudu: va caricato")
+                : (chosen, "IP scelto non più presente nell'IPAM di Hudu");
         }
 
         return ipam.Count switch
