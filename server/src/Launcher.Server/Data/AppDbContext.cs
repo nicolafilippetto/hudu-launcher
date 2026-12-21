@@ -15,6 +15,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : Ident
     public DbSet<PortalUser> PortalUsers => Set<PortalUser>();
     public DbSet<UserGroup> UserGroups => Set<UserGroup>();
     public DbSet<GroupCompany> GroupCompanies => Set<GroupCompany>();
+    public DbSet<GroupLayout> GroupLayouts => Set<GroupLayout>();
     public DbSet<Setting> Settings => Set<Setting>();
     public DbSet<BrandingAsset> Branding => Set<BrandingAsset>();
     public DbSet<LayoutConfig> LayoutConfigs => Set<LayoutConfig>();
@@ -65,6 +66,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : Ident
             e.HasIndex(x => x.Name).IsUnique();
         });
         builder.Entity<GroupCompany>().HasKey(x => new { x.GroupId, x.CompanyId });
+        builder.Entity<GroupLayout>().HasKey(x => new { x.GroupId, x.LayoutId });
         builder.Entity<Setting>().HasKey(x => x.Key);
         builder.Entity<BrandingAsset>().HasKey(x => x.Kind);
         builder.Entity<LayoutConfig>(e =>

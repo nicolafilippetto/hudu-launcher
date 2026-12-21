@@ -12,7 +12,8 @@ public sealed partial class IntegrationTests
 {
     /// <summary>Tecnico approvato in un gruppo nuovo, con l'elenco e i permessi indicati.</summary>
     private async Task<(string Email, int GroupId)> TechnicianInGroupAsync(
-        GroupListMode mode, int[] companies, bool canEdit = true, bool canOpenInHudu = true)
+        GroupListMode mode, int[] companies, bool canEdit = true, bool canOpenInHudu = true,
+        GroupListMode layoutMode = GroupListMode.Deny, int[]? layouts = null)
     {
         await factory.SeedAsync();
         using var scope = factory.Services.CreateScope();
@@ -21,12 +22,13 @@ public sealed partial class IntegrationTests
         var now = DateTimeOffset.UtcNow;
         var group = new UserGroup
         {
-            Name = "Gruppo " + suffix, Mode = mode, CanEditConnections = canEdit, CanOpenInHudu = canOpenInHudu,
+            Name = "Gruppo " + suffix, Mode = mode, LayoutMode = layoutMode, CanEditConnections = canEdit, CanOpenInHudu = canOpenInHudu,
             CreatedAt = now, UpdatedAt = now,
         };
         db.UserGroups.Add(group);
         await db.SaveChangesAsync(TestContext.Current.CancellationToken);
         db.GroupCompanies.AddRange(companies.Select(c => new GroupCompany { GroupId = group.Id, CompanyId = c }));
+        db.GroupLayouts.AddRange((layouts ?? []).Select(l => new GroupLayout { GroupId = group.Id, LayoutId = l }));
         var email = $"gruppo-{suffix}@example.com";
         db.PortalUsers.Add(new PortalUser
         {

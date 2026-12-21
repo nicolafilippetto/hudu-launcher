@@ -43,6 +43,10 @@
                             @(row.Group.Mode == GroupListMode.Allow ? "consentiti" : "negati")
                         </span>
                         @Launcher.Server.Pages.Admin.GroupRules.Describe(row.Group, row.Companies)
+                        @if (Launcher.Server.Pages.Admin.GroupRules.DescribeLayouts(row.Group, row.Layouts) is { } layoutText)
+                        {
+                            <br /><span class="muted small">Layout: @layoutText</span>
+                        }
                     </td>
                     <td>@row.Members</td>
                     <td>

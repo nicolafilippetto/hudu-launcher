@@ -25,7 +25,7 @@ i valori da inserire e i problemi frequenti, è in **[ENTRA.md](ENTRA.md)**. In 
 **Chi entra lo decide anche il portale.** Al primo accesso con Microsoft 365 l'utente resta *in
 attesa* (nessun accesso) finché un amministratore non lo approva in **Amministrazione → Utenti**,
 come amministratore oppure come tecnico in un **gruppo** (Amministrazione → Gruppi), che decide
-quali clienti vede e cosa può fare. Il gruppo *Default* (elenco dei negati vuoto: tutti i clienti)
+quali clienti e quali layout di asset vede e cosa può fare. Il gruppo *Default* (elenchi dei negati vuoti: tutti i clienti e tutti i layout)
 è quello proposto all'inizio, e dopo l'aggiornamento contiene tutti i tecnici già approvati. Gli utenti sono riconosciuti dal loro *object ID* Entra, non
 dall'email; bloccarli o rimuoverli toglie l'accesso al portale e al Launcher entro un minuto. Così
 un errore di configurazione in Entra (ad esempio l'assegnazione obbligatoria dimenticata) non apre

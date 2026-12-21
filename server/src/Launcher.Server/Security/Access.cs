@@ -7,34 +7,42 @@ namespace Launcher.Server.Security;
 /// <summary>
 /// Cosa vede e cosa può fare un utente: tutto per gli amministratori (anche gli accessi di
 /// emergenza), altrimenti quello che stabilisce il suo gruppo. Chi non è (più) approvato non vede nulla.
+/// Un asset si vede se si vedono il suo cliente e il suo layout: i due elenchi del gruppo si sommano.
 /// </summary>
 public sealed class UserAccess
 {
-    private UserAccess(bool isAdmin, UserGroup? group, IReadOnlySet<int> companies, bool canEdit, bool canOpenInHudu)
+    private UserAccess(bool isAdmin, UserGroup? group, IReadOnlySet<int> companies, IReadOnlySet<int> layouts, bool canEdit, bool canOpenInHudu)
     {
         IsAdmin = isAdmin;
         GroupId = group?.Id;
         GroupName = group?.Name;
         Mode = group?.Mode ?? GroupListMode.Deny;
         Companies = companies;
+        LayoutMode = group?.LayoutMode ?? GroupListMode.Deny;
+        Layouts = layouts;
         CanEditConnections = canEdit;
         CanOpenInHudu = canOpenInHudu;
     }
 
     /// <summary>Amministratore: tutti i clienti e tutti i permessi.</summary>
-    public static UserAccess Full { get; } = new(true, null, new HashSet<int>(), true, true);
+    public static UserAccess Full { get; } = new(true, null, new HashSet<int>(), new HashSet<int>(), true, true);
 
     /// <summary>Nessun accesso: utente sconosciuto, in attesa o bloccato.</summary>
-    public static UserAccess None { get; } = new(false, null, new HashSet<int>(), false, false) { NoAccess = true };
+    public static UserAccess None { get; } = new(false, null, new HashSet<int>(), new HashSet<int>(), false, false) { NoAccess = true };
 
-    public static UserAccess ForGroup(UserGroup group, IEnumerable<int> companies) =>
-        new(false, group, companies.ToHashSet(), group.CanEditConnections, group.CanOpenInHudu);
+    public static UserAccess ForGroup(UserGroup group, IEnumerable<int> companies, IEnumerable<int>? layouts = null) =>
+        new(false, group, companies.ToHashSet(), (layouts ?? []).ToHashSet(), group.CanEditConnections, group.CanOpenInHudu);
 
     public bool IsAdmin { get; }
     public int? GroupId { get; }
     public string? GroupName { get; }
     public GroupListMode Mode { get; }
     public IReadOnlySet<int> Companies { get; }
+    public GroupListMode LayoutMode { get; }
+    public IReadOnlySet<int> Layouts { get; }
+
+    /// <summary>true se il gruppo vede gli asset di tutti i layout (nessun filtro sui layout).</summary>
+    public bool AllLayouts => IsAdmin || (LayoutMode == GroupListMode.Deny && Layouts.Count == 0);
     public bool CanEditConnections { get; }
     public bool CanOpenInHudu { get; }
     private bool NoAccess { get; init; }
@@ -43,7 +51,11 @@ public sealed class UserAccess
     public bool CanSee(int companyId) =>
         IsAdmin || (!NoAccess && (Mode == GroupListMode.Deny ? !Companies.Contains(companyId) : Companies.Contains(companyId)));
 
-    /// <summary>Solo gli asset dei clienti visibili (filtro tradotto in SQL).</summary>
+    /// <summary>true se l'utente vede gli asset del layout.</summary>
+    public bool CanSeeLayout(int layoutId) =>
+        IsAdmin || (!NoAccess && (LayoutMode == GroupListMode.Deny ? !Layouts.Contains(layoutId) : Layouts.Contains(layoutId)));
+
+    /// <summary>Solo gli asset dei clienti e dei layout visibili (filtro tradotto in SQL).</summary>
     public IQueryable<CachedAsset> Visible(IQueryable<CachedAsset> assets)
     {
         if (IsAdmin)
@@ -57,7 +69,14 @@ public sealed class UserAccess
         }
 
         var ids = Companies.ToList();
-        return Mode == GroupListMode.Deny ? assets.Where(a => !ids.Contains(a.CompanyId)) : assets.Where(a => ids.Contains(a.CompanyId));
+        assets = Mode == GroupListMode.Deny ? assets.Where(a => !ids.Contains(a.CompanyId)) : assets.Where(a => ids.Contains(a.CompanyId));
+        if (AllLayouts)
+        {
+            return assets;
+        }
+
+        var layouts = Layouts.ToList();
+        return LayoutMode == GroupListMode.Deny ? assets.Where(a => !layouts.Contains(a.LayoutId)) : assets.Where(a => layouts.Contains(a.LayoutId));
     }
 
     /// <summary>Solo i clienti visibili (filtro tradotto in SQL).</summary>
@@ -132,7 +151,8 @@ public sealed class AccessService(AppDbContext db)
         }
 
         var companies = await db.GroupCompanies.AsNoTracking().Where(g => g.GroupId == group.Id).Select(g => g.CompanyId).ToListAsync(ct);
-        return UserAccess.ForGroup(group, companies);
+        var layouts = await db.GroupLayouts.AsNoTracking().Where(g => g.GroupId == group.Id).Select(g => g.LayoutId).ToListAsync(ct);
+        return UserAccess.ForGroup(group, companies, layouts);
     }
 
     /// <summary>Il gruppo indicato o, se manca (eliminato, mai assegnato), quello predefinito.</summary>
