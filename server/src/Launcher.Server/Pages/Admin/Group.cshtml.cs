@@ -8,13 +8,16 @@ namespace Launcher.Server.Pages.Admin;
 /// <summary>Cliente nell'elenco del gruppo; <see cref="Name"/> null se non è più in Hudu.</summary>
 public sealed record GroupCompanyRow(int Id, string? Name);
 
+/// <summary>Layout nell'elenco del gruppo; <see cref="Name"/> null se non è più in Hudu.</summary>
+public sealed record GroupLayoutRow(int Id, string? Name);
+
 /// <summary>Tecnico che si può aggiungere al gruppo, con il gruppo in cui si trova ora.</summary>
 public sealed record MemberCandidate(PortalUser User, string CurrentGroup);
 
-/// <summary>Un gruppo: membri, clienti (consentiti o negati) e permessi, come in Hudu.</summary>
+/// <summary>Un gruppo: membri, clienti e layout (consentiti o negati) e permessi, come in Hudu.</summary>
 public sealed class GroupModel(AppDbContext db, AuditService audit) : LauncherPageModel
 {
-    public static readonly string[] Tabs = ["members", "customers", "access"];
+    public static readonly string[] Tabs = ["members", "customers", "layouts", "access"];
 
     public UserGroup Group { get; private set; } = null!;
     public string Tab { get; private set; } = "members";
@@ -22,6 +25,9 @@ public sealed class GroupModel(AppDbContext db, AuditService audit) : LauncherPa
     public IReadOnlyList<MemberCandidate> Candidates { get; private set; } = [];
     public IReadOnlyList<GroupCompanyRow> ListedCompanies { get; private set; } = [];
     public IReadOnlyList<CachedCompany> OtherCompanies { get; private set; } = [];
+    public IReadOnlyList<GroupLayoutRow> ListedLayouts { get; private set; } = [];
+    /// <summary>Layout collegabili (attivi nelle impostazioni) che non sono nell'elenco.</summary>
+    public IReadOnlyList<GroupLayoutRow> OtherLayouts { get; private set; } = [];
 
     public async Task<IActionResult> OnGetAsync(int id, string? tab, CancellationToken ct)
     {
@@ -52,6 +58,18 @@ public sealed class GroupModel(AppDbContext db, AuditService audit) : LauncherPa
             .OrderBy(c => c.Name ?? "~", StringComparer.CurrentCultureIgnoreCase)
             .ToList();
         OtherCompanies = companies.Where(c => !listed.Contains(c.Id)).OrderBy(c => c.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+
+        var listedLayouts = await db.GroupLayouts.AsNoTracking().Where(g => g.GroupId == id).Select(g => g.LayoutId).ToListAsync(ct);
+        var layoutNames = await LayoutNamesAsync(ct);
+        ListedLayouts = listedLayouts
+            .Select(l => new GroupLayoutRow(l, layoutNames.GetValueOrDefault(l)))
+            .OrderBy(l => l.Name ?? "~", StringComparer.CurrentCultureIgnoreCase)
+            .ToList();
+        var enabled = await db.LayoutConfigs.AsNoTracking().Where(l => l.Enabled).Select(l => l.LayoutId).ToListAsync(ct);
+        OtherLayouts = enabled.Where(l => !listedLayouts.Contains(l) && layoutNames.ContainsKey(l))
+            .Select(l => new GroupLayoutRow(l, layoutNames[l]))
+            .OrderBy(l => l.Name, StringComparer.CurrentCultureIgnoreCase)
+            .ToList();
         return Page();
     }
 
@@ -139,6 +157,75 @@ public sealed class GroupModel(AppDbContext db, AuditService audit) : LauncherPa
             return $"elenco svuotato ({rows.Count} clienti)";
         }, ct);
 
+    public Task<IActionResult> OnPostLayoutModeAsync(int id, string? mode, CancellationToken ct) =>
+        ChangeAsync(id, "layouts", group =>
+        {
+            var allow = mode == "allow";
+            if (!allow && mode != "deny")
+            {
+                return Task.FromResult<string?>(null);
+            }
+
+            group.LayoutMode = allow ? GroupListMode.Allow : GroupListMode.Deny;
+            Flash = allow
+                ? "Elenco dei layout consentiti: il gruppo vede solo gli asset dei layout dell'elenco."
+                : "Elenco dei layout negati: il gruppo vede gli asset di tutti i layout tranne quelli dell'elenco.";
+            return Task.FromResult<string?>(allow ? "layout: elenco dei consentiti" : "layout: elenco dei negati");
+        }, ct);
+
+    public Task<IActionResult> OnPostAddLayoutsAsync(int id, int[] layoutIds, CancellationToken ct) =>
+        ChangeAsync(id, "layouts", async group =>
+        {
+            var existing = await db.GroupLayouts.Where(g => g.GroupId == id).Select(g => g.LayoutId).ToListAsync(ct);
+            var wanted = layoutIds.Distinct().Where(l => !existing.Contains(l)).ToList();
+            var added = await db.Layouts.AsNoTracking().Where(l => wanted.Contains(l.Id)).OrderBy(l => l.Name).ToListAsync(ct);
+            if (added.Count == 0)
+            {
+                FlashError = "Scegli almeno un layout da aggiungere.";
+                return null;
+            }
+
+            db.GroupLayouts.AddRange(added.Select(l => new GroupLayout { GroupId = id, LayoutId = l.Id }));
+            Flash = added.Count == 1 ? $"{added[0].Name} aggiunto all'elenco." : $"{added.Count} layout aggiunti all'elenco.";
+            return "layout aggiunti: " + string.Join(", ", added.Select(l => l.Name));
+        }, ct);
+
+    public Task<IActionResult> OnPostRemoveLayoutAsync(int id, int layoutId, CancellationToken ct) =>
+        ChangeAsync(id, "layouts", async group =>
+        {
+            var row = await db.GroupLayouts.FindAsync([id, layoutId], ct);
+            if (row is null)
+            {
+                return null;
+            }
+
+            db.GroupLayouts.Remove(row);
+            var name = (await LayoutNamesAsync(ct)).GetValueOrDefault(layoutId) ?? $"layout {layoutId}";
+            Flash = $"{name} tolto dall'elenco.";
+            return "layout tolto: " + name;
+        }, ct);
+
+    public Task<IActionResult> OnPostRemoveAllLayoutsAsync(int id, CancellationToken ct) =>
+        ChangeAsync(id, "layouts", async group =>
+        {
+            var rows = await db.GroupLayouts.Where(g => g.GroupId == id).ToListAsync(ct);
+            db.GroupLayouts.RemoveRange(rows);
+            Flash = "Elenco dei layout svuotato.";
+            return $"elenco dei layout svuotato ({rows.Count} layout)";
+        }, ct);
+
+    /// <summary>Nomi dei layout di Hudu (dalla cache, altrimenti dalle impostazioni dei layout).</summary>
+    private async Task<Dictionary<int, string>> LayoutNamesAsync(CancellationToken ct)
+    {
+        var names = await db.LayoutConfigs.AsNoTracking().ToDictionaryAsync(l => l.LayoutId, l => l.LayoutName, ct);
+        foreach (var layout in await db.Layouts.AsNoTracking().ToListAsync(ct))
+        {
+            names[layout.Id] = layout.Name;
+        }
+
+        return names;
+    }
+
     public Task<IActionResult> OnPostPermissionsAsync(int id, bool canEditConnections, bool canOpenInHudu, CancellationToken ct) =>
         ChangeAsync(id, "access", group =>
         {
@@ -211,16 +298,18 @@ public sealed class GroupModel(AppDbContext db, AuditService audit) : LauncherPa
         var now = DateTimeOffset.UtcNow;
         var copy = new UserGroup
         {
-            Name = name, Mode = source.Mode, CanEditConnections = source.CanEditConnections, CanOpenInHudu = source.CanOpenInHudu,
+            Name = name, Mode = source.Mode, LayoutMode = source.LayoutMode, CanEditConnections = source.CanEditConnections, CanOpenInHudu = source.CanOpenInHudu,
             CreatedAt = now, UpdatedAt = now, UpdatedBy = Email,
         };
         db.UserGroups.Add(copy);
         await db.SaveChangesAsync(ct);
         var companies = await db.GroupCompanies.AsNoTracking().Where(g => g.GroupId == id).Select(g => g.CompanyId).ToListAsync(ct);
         db.GroupCompanies.AddRange(companies.Select(c => new GroupCompany { GroupId = copy.Id, CompanyId = c }));
+        var layouts = await db.GroupLayouts.AsNoTracking().Where(g => g.GroupId == id).Select(g => g.LayoutId).ToListAsync(ct);
+        db.GroupLayouts.AddRange(layouts.Select(l => new GroupLayout { GroupId = copy.Id, LayoutId = l }));
         await db.SaveChangesAsync(ct);
         await audit.WriteAsync(new AuditEntry("group.create", Email, Target: copy.Name, Details: $"copia di \"{source.Name}\" (senza tecnici)"), HttpContext, ct);
-        Flash = $"Creato \"{copy.Name}\" con gli stessi clienti e permessi, senza tecnici.";
+        Flash = $"Creato \"{copy.Name}\" con gli stessi clienti, layout e permessi, senza tecnici.";
         return RedirectToPage(new { id = copy.Id });
     }
 
@@ -263,6 +352,7 @@ public sealed class GroupModel(AppDbContext db, AuditService audit) : LauncherPa
 
         var moved = await db.PortalUsers.Where(u => u.GroupId == id).ExecuteUpdateAsync(s => s.SetProperty(u => u.GroupId, fallback.Id), ct);
         await db.GroupCompanies.Where(g => g.GroupId == id).ExecuteDeleteAsync(ct);
+        await db.GroupLayouts.Where(g => g.GroupId == id).ExecuteDeleteAsync(ct);
         db.UserGroups.Remove(group);
         await db.SaveChangesAsync(ct);
         await audit.WriteAsync(new AuditEntry("group.delete", Email, Target: group.Name,

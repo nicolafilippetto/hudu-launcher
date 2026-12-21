@@ -14,7 +14,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261215134349_PersonalCredentialFullNames";
+    public override string LastMigrationId => "20261221111941_GroupLayouts";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -452,6 +452,19 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("GroupCompanies");
             });
 
+        modelBuilder.Entity("Launcher.Server.Data.GroupLayout", b =>
+            {
+                b.Property<int>("GroupId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<int>("LayoutId")
+                    .HasColumnType("INTEGER");
+
+                b.HasKey("GroupId", "LayoutId");
+
+                b.ToTable("GroupLayouts");
+            });
+
         modelBuilder.Entity("Launcher.Server.Data.LauncherClient", b =>
             {
                 b.Property<string>("Email")
@@ -788,6 +801,9 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("INTEGER");
 
                 b.Property<bool>("IsDefault")
+                    .HasColumnType("INTEGER");
+
+                b.Property<int>("LayoutMode")
                     .HasColumnType("INTEGER");
 
                 b.Property<int>("Mode")

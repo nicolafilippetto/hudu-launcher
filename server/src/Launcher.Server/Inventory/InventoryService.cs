@@ -39,12 +39,14 @@ public sealed class InventoryService(AppDbContext db, Settings.SettingsService s
     public async Task<CompanyView?> GetCompanyAsync(int companyId, string userEmail, bool includeHidden, CancellationToken ct)
     {
         var company = await db.Companies.AsNoTracking().FirstOrDefaultAsync(c => c.Id == companyId, ct);
-        if (company is null || !(await access.ForEmailAsync(userEmail, ct)).CanSee(companyId))
+        var scope = await access.ForEmailAsync(userEmail, ct);
+        if (company is null || !scope.CanSee(companyId))
         {
             return null;
         }
 
-        var assets = await db.Assets.AsNoTracking().Where(a => a.CompanyId == companyId && a.IsConnectable).ToListAsync(ct);
+        // Solo gli asset dei layout che il gruppo vede.
+        var assets = await scope.Visible(db.Assets.AsNoTracking()).Where(a => a.CompanyId == companyId && a.IsConnectable).ToListAsync(ct);
         var ctx = await BuildContextAsync([companyId], assets.Select(a => a.Id).ToList(), userEmail, ct);
         var resolved = assets.Select(a => ConnectionResolver.Resolve(a, ctx))
             .Where(a => includeHidden || !a.Hidden)

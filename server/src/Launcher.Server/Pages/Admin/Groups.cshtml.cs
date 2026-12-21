@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Launcher.Server.Pages.Admin;
 
 /// <summary>Riga dell'elenco dei gruppi.</summary>
-public sealed record GroupSummary(UserGroup Group, int Members, int Companies);
+public sealed record GroupSummary(UserGroup Group, int Members, int Companies, int Layouts);
 
 /// <summary>
 /// Gruppi di tecnici: quali clienti vedono (elenco dei consentiti o dei negati) e cosa possono fare.
@@ -28,9 +28,13 @@ public sealed class GroupsModel(AppDbContext db, AuditService audit) : LauncherP
             .GroupBy(id => id ?? 0)
             .ToDictionary(g => g.Key, g => g.Count());
         var companies = await GroupRules.ExistingCompanyCountsAsync(db, ct);
+        var layouts = await db.GroupLayouts.AsNoTracking()
+            .GroupBy(g => g.GroupId)
+            .Select(g => new { g.Key, Count = g.Count() })
+            .ToDictionaryAsync(x => x.Key, x => x.Count, ct);
         Groups = groups
             .OrderByDescending(g => g.IsDefault).ThenBy(g => g.Name, StringComparer.CurrentCultureIgnoreCase)
-            .Select(g => new GroupSummary(g, members.GetValueOrDefault(g.Id), companies.GetValueOrDefault(g.Id)))
+            .Select(g => new GroupSummary(g, members.GetValueOrDefault(g.Id), companies.GetValueOrDefault(g.Id), layouts.GetValueOrDefault(g.Id)))
             .ToList();
     }
 
@@ -102,5 +106,17 @@ public static class GroupRules
         (GroupListMode.Allow, 1) => "Solo 1 cliente",
         (GroupListMode.Allow, var n) => $"Solo {n} clienti",
         _ => "",
+    };
+
+    /// <summary>Descrizione breve del filtro sui layout; null se il gruppo vede tutti i layout.</summary>
+    public static string? DescribeLayouts(UserGroup group, int layouts) => (group.LayoutMode, layouts) switch
+    {
+        (GroupListMode.Deny, 0) => null,
+        (GroupListMode.Deny, 1) => "tutti i layout tranne 1",
+        (GroupListMode.Deny, var n) => $"tutti i layout tranne {n}",
+        (GroupListMode.Allow, 0) => "nessun layout",
+        (GroupListMode.Allow, 1) => "solo 1 layout",
+        (GroupListMode.Allow, var n) => $"solo {n} layout",
+        _ => null,
     };
 }

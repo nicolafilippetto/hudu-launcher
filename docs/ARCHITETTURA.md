@@ -152,7 +152,7 @@ solo quando il tecnico sceglie la credenziale da compilare, e finisce direttamen
 
 ### 4.4 Permessi
 
-Gruppi di tecnici nel portale (clienti consentiti o negati, modifica delle connessioni,
+Gruppi di tecnici nel portale (clienti e layout consentiti o negati, modifica delle connessioni,
 "Apri in Hudu"); gli amministratori non hanno gruppo e vedono tutto. Accesso al portale
 riservato a un gruppo Entra (es. `SG-Launcher-Tecnici`) assegnato all'app enterprise.
 

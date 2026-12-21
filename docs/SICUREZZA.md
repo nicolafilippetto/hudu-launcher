@@ -37,11 +37,13 @@ server (se la licenza lo consente), rotazione periodica, alert sugli accessi API
   con MFA: le due barriere sono indipendenti.
 - **Gruppi**: ogni tecnico è in un solo gruppo (gli amministratori in nessuno: vedono tutto). Il
   gruppo ha un elenco di clienti *consentiti* (vede solo quelli) o *negati* (vede tutti gli altri,
-  compresi i clienti nuovi di Hudu) e due permessi: modificare le connessioni e vedere i collegamenti
+  compresi i clienti nuovi di Hudu), un elenco di layout consentiti o negati che si somma ai clienti
+  (un asset si vede solo se si vedono il suo cliente e il suo layout; l'elenco dei negati vuoto,
+  predefinito, vuol dire tutti i layout) e due permessi: modificare le connessioni e vedere i collegamenti
   "Apri in Hudu". Il controllo è lato server in un punto solo (`AccessService`, applicato a ogni
   lettura dell'inventario per utente): ricerca, pagine, editor, modifiche in blocco, preferiti,
   creazione **e riscatto** dei biglietti, cache offline e accesso web. Un cliente fuori dal gruppo
-  risponde come inesistente; un cambio di gruppo vale dalla richiesta successiva, anche per un
+  o di un layout escluso risponde come inesistente; un cambio di gruppo vale dalla richiesta successiva, anche per un
   biglietto già emesso. Per i gruppi ristretti (es. consulenti esterni) conviene l'elenco dei
   consentiti: un cliente nuovo resta invisibile finché non lo si aggiunge. Ogni modifica a gruppi e
   appartenenze è nel registro (`group.*`, `user.group`).

@@ -120,8 +120,9 @@ Ogni connessione, e ogni credenziale consegnata, finisce nel registro accessi de
 - **Accesso con Microsoft 365** (Entra ID) con approvazione dei nuovi utenti nel portale, credenziale
   dell'app con certificato e accessi di emergenza locali con MFA.
 - **Gruppi di tecnici** come in Hudu: ogni gruppo vede i clienti di un elenco dei *consentiti* (solo
-  quelli) o dei *negati* (tutti tranne quelli), e può avere o no la modifica delle connessioni e i
-  collegamenti "Apri in Hudu". Il controllo è nel portale e vale anche per il Launcher. Utenti con
+  quelli) o dei *negati* (tutti tranne quelli); allo stesso modo un elenco dei layout di Hudu limita
+  i tipi di asset che vede in tutti quei clienti (es. solo switch e firewall). Può avere o no la
+  modifica delle connessioni e i collegamenti "Apri in Hudu". Il controllo è nel portale e vale anche per il Launcher. Utenti con
   ricerca, filtri e modifiche multiple; all'approvazione si sceglie il gruppo.
 - **Credenziali personali** (facoltative, spente di default): per gli apparati dove ogni tecnico
   entra con il proprio utente (es. "Cliente - Domain Admin"). Il portale conosce solo nome, clienti

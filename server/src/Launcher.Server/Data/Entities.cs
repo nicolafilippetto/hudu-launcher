@@ -98,6 +98,11 @@ public sealed class UserGroup
     public int Id { get; set; }
     public required string Name { get; set; }
     public GroupListMode Mode { get; set; }
+    /// <summary>
+    /// Come si usa l'elenco dei layout: con l'elenco dei negati vuoto (predefinito) il gruppo vede gli
+    /// asset di tutti i layout. Vale per tutti i clienti che il gruppo vede.
+    /// </summary>
+    public GroupListMode LayoutMode { get; set; }
     public bool IsDefault { get; set; }
     /// <summary>Può modificare le connessioni (matita, modifiche in blocco, nascondi, gateway del cliente).</summary>
     public bool CanEditConnections { get; set; } = true;
@@ -113,6 +118,13 @@ public sealed class GroupCompany
 {
     public int GroupId { get; set; }
     public int CompanyId { get; set; }
+}
+
+/// <summary>Layout di Hudu nell'elenco di un gruppo (consentito o negato secondo <see cref="UserGroup.LayoutMode"/>).</summary>
+public sealed class GroupLayout
+{
+    public int GroupId { get; set; }
+    public int LayoutId { get; set; }
 }
 
 /// <summary>Impostazione del portale. I valori segreti sono cifrati.</summary>

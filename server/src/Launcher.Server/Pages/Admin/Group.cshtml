@@ -5,6 +5,7 @@
     ViewData["AdminSection"] = "groups";
     var group = Model.Group;
     var allow = group.Mode == GroupListMode.Allow;
+    var allowLayouts = group.LayoutMode == GroupListMode.Allow;
     string TabClass(string tab) => Model.Tab == tab ? "conn-tab is-active" : "conn-tab";
 }
 <nav class="crumbs small muted"><a href="/Admin/Groups">Gruppi</a> / @group.Name</nav>
@@ -52,6 +53,7 @@
 <nav class="conn-tabs page-tabs" aria-label="Sezioni del gruppo">
     <a class="@TabClass("members")" href="/Admin/Group/@group.Id?tab=members"><svg><use href="#i-users" /></svg><span>Membri</span><span class="count">@Model.Members.Count</span></a>
     <a class="@TabClass("customers")" href="/Admin/Group/@group.Id?tab=customers"><svg><use href="#i-building" /></svg><span>Clienti</span></a>
+    <a class="@TabClass("layouts")" href="/Admin/Group/@group.Id?tab=layouts"><svg><use href="#i-layers" /></svg><span>Layout</span></a>
     <a class="@TabClass("access")" href="/Admin/Group/@group.Id?tab=access"><svg><use href="#i-shield" /></svg><span>Permessi</span></a>
 </nav>
 
@@ -124,6 +126,80 @@
                                 <td class="row-actions">
                                     <form method="post" asp-page-handler="RemoveCompany" asp-route-id="@group.Id" class="inline">
                                         <input type="hidden" name="companyId" value="@company.Id" />
+                                        <button class="btn btn-ghost btn-sm" type="submit" title="Togli dall'elenco"><svg><use href="#i-x" /></svg>Togli</button>
+                                    </form>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </section>
+}
+else if (Model.Tab == "layouts")
+{
+    <section class="card tab-card">
+        <h2 class="card-title">Layout</h2>
+        <p class="muted small">
+            Scegli quali tipi di asset (layout di Hudu) il gruppo vede. Si somma ai clienti: il gruppo vede un asset solo se
+            vede il suo cliente e il suo layout. Vale per tutti i clienti del gruppo, nel portale e nel Launcher.
+        </p>
+        <form method="post" asp-page-handler="LayoutMode" asp-route-id="@group.Id" class="stack choice-list" data-autosubmit>
+            <label class="choice">
+                <input type="radio" name="mode" value="allow" checked="@allowLayouts" />
+                <span><strong>Elenco dei consentiti</strong><br /><span class="muted small">Il gruppo vede <strong>solo</strong> gli asset dei layout dell'elenco. I layout nuovi non si vedono finché non li aggiungi.</span></span>
+            </label>
+            <label class="choice">
+                <input type="radio" name="mode" value="deny" checked="@(!allowLayouts)" />
+                <span><strong>Elenco dei negati</strong><br /><span class="muted small">Il gruppo vede gli asset di tutti i layout <strong>tranne</strong> quelli dell'elenco. Con l'elenco vuoto vede tutto, come prima.</span></span>
+            </label>
+            <noscript><div class="actions"><button class="btn btn-secondary btn-sm" type="submit">Applica</button></div></noscript>
+        </form>
+
+        <h3 class="section-title">@(allowLayouts ? "Layout che il gruppo può vedere" : "Layout che il gruppo non può vedere")</h3>
+        <div class="actions actions-start">
+            <form method="post" asp-page-handler="RemoveAllLayouts" asp-route-id="@group.Id" class="inline"
+                  data-confirm="Togliere tutti i layout dall'elenco?">
+                <button class="btn btn-danger btn-sm" type="submit" disabled="@(Model.ListedLayouts.Count == 0)">Togli tutti i layout</button>
+            </form>
+        </div>
+
+        <form method="post" asp-page-handler="AddLayouts" asp-route-id="@group.Id" class="stack pick-form">
+            <label class="field">
+                <span>Aggiungi layout</span>
+                <input class="input" type="search" placeholder="Cerca per filtrare l'elenco…" data-filter-options="group-layout-pick" aria-label="Filtra i layout" />
+            </label>
+            <select class="input pick-select" id="group-layout-pick" name="layoutIds" multiple size="8" aria-label="Layout da aggiungere">
+                @foreach (var layout in Model.OtherLayouts)
+                {
+                    <option value="@layout.Id">@layout.Name</option>
+                }
+            </select>
+            <div class="actions">
+                <span class="muted small">Sono elencati i layout attivi nelle impostazioni dei layout. Ctrl o Maiusc per sceglierne più di uno.</span>
+                <button class="btn btn-primary" type="submit" disabled="@(Model.OtherLayouts.Count == 0)"><svg><use href="#i-plus" /></svg>Aggiungi</button>
+            </div>
+        </form>
+
+        @if (Model.ListedLayouts.Count == 0)
+        {
+            <div class="empty-box muted">
+                @(allowLayouts ? "Nessuno. Il gruppo non vede alcun asset." : "Nessuno. Il gruppo vede gli asset di tutti i layout.")
+            </div>
+        }
+        else
+        {
+            <div class="table-wrap">
+                <table class="table table-compact list-table">
+                    <tbody>
+                        @foreach (var layout in Model.ListedLayouts)
+                        {
+                            <tr>
+                                <td>@(layout.Name ?? $"Layout {layout.Id}") @if (layout.Name is null) { <span class="chip">non più in Hudu</span> }</td>
+                                <td class="row-actions">
+                                    <form method="post" asp-page-handler="RemoveLayout" asp-route-id="@group.Id" class="inline">
+                                        <input type="hidden" name="layoutId" value="@layout.Id" />
                                         <button class="btn btn-ghost btn-sm" type="submit" title="Togli dall'elenco"><svg><use href="#i-x" /></svg>Togli</button>
                                     </form>
                                 </td>
