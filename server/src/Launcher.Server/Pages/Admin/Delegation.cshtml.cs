@@ -1,5 +1,6 @@
 using Launcher.Server.Audit;
 using Launcher.Server.Data;
+using Launcher.Server.Inventory;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
@@ -19,6 +20,12 @@ public sealed class DelegationModel(AppDbContext db, AuditService audit) : Launc
     public IReadOnlyList<UserGroup> GroupOptions { get; private set; } = [];
     public IReadOnlyList<DelegationCompanyRow> Companies { get; private set; } = [];
     public IReadOnlyList<CachedCompany> OtherCompanies { get; private set; } = [];
+
+    /// <summary>Il responsabile usa l'elenco dei consentiti: i clienti nuovi non li vede finché non gli si aggiungono.</summary>
+    public UserGroup? ManagerWithAllowList { get; private set; }
+
+    /// <summary>Clienti che almeno un gruppo gestito vede per intero, perché fuori dalla delega.</summary>
+    public IReadOnlyList<CachedCompany> Outside { get; private set; } = [];
 
     public async Task<IActionResult> OnGetAsync(int id, CancellationToken ct)
     {
@@ -42,8 +49,70 @@ public sealed class DelegationModel(AppDbContext db, AuditService audit) : Launc
             .OrderBy(c => c.Name ?? "~", StringComparer.CurrentCultureIgnoreCase).ToList();
         var listedIds = listed.Select(c => c.CompanyId).ToHashSet();
         OtherCompanies = companies.Where(c => !listedIds.Contains(c.Id)).OrderBy(c => c.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+        ManagerWithAllowList = await db.UserGroups.AsNoTracking()
+            .FirstOrDefaultAsync(g => g.Id == delegation.ManagerGroupId && g.Mode == GroupListMode.Allow, ct);
+        var outside = await OutsideAsync(id, ct);
+        Outside = OtherCompanies.Where(c => outside.Contains(c.Id)).ToList();
         return Page();
     }
+
+    /// <summary>Clienti in Hudu fuori dalla delega ma negli elenchi di un gruppo gestito.</summary>
+    private async Task<HashSet<int>> OutsideAsync(int id, CancellationToken ct)
+    {
+        var others = await db.Companies.AsNoTracking()
+            .Where(c => !db.DelegationCompanies.Any(d => d.DelegationId == id && d.CompanyId == c.Id)).Select(c => c.Id).ToListAsync(ct);
+        var result = new HashSet<int>();
+        foreach (var group in await db.UserGroups.AsNoTracking().Where(g => db.DelegationGroups.Any(d => d.DelegationId == id && d.GroupId == g.Id)).ToListAsync(ct))
+        {
+            var listed = (await db.GroupCompanies.AsNoTracking().Where(c => c.GroupId == group.Id).Select(c => c.CompanyId).ToListAsync(ct)).ToHashSet();
+            result.UnionWith(others.Where(c => listed.Contains(c) == (group.Mode == GroupListMode.Allow)));
+        }
+
+        return result;
+    }
+
+    private Task<List<int>> GroupIdsAsync(int id, CancellationToken ct) =>
+        db.DelegationGroups.Where(g => g.DelegationId == id).Select(g => g.GroupId).ToListAsync(ct);
+
+    /// <summary>Clienti nuovi di Hudu: entrano da soli nella delega, con gli asset nascosti.</summary>
+    public Task<IActionResult> OnPostNewCompaniesAsync(int id, bool enabled, CancellationToken ct) =>
+        ChangeAsync(id, async delegation =>
+        {
+            if (enabled == delegation.NewCompaniesAfterId is not null)
+            {
+                return null;
+            }
+
+            // Senza clienti in cache "nuovi" sarebbero tutti, alla prima sincronizzazione.
+            if (enabled && !await db.Companies.AnyAsync(ct))
+            {
+                FlashError = "Prima sincronizza i clienti da Hudu: senza, risulterebbero tutti nuovi.";
+                return null;
+            }
+
+            // Solo quelli che arrivano da ora: i clienti di oggi restano come sono, dentro o fuori.
+            delegation.NewCompaniesAfterId = enabled ? await DelegationLists.CurrentLimitAsync(db, ct) : null;
+            Flash = enabled
+                ? "I clienti nuovi di Hudu entreranno nella delega con gli asset nascosti. Quelli di oggi restano come sono."
+                : "I clienti nuovi di Hudu non entrano più da soli nella delega.";
+            return "clienti nuovi: " + (enabled ? "aggiunti in automatico, asset nascosti" : "non aggiunti");
+        }, ct);
+
+    /// <summary>Nasconde ai gruppi gestiti i clienti fuori dalla delega.</summary>
+    public Task<IActionResult> OnPostCloseOutsideAsync(int id, CancellationToken ct) =>
+        ChangeAsync(id, async delegation =>
+        {
+            var outside = await OutsideAsync(id, ct);
+            if (outside.Count == 0)
+            {
+                return null;
+            }
+
+            await DelegationLists.CloseAsync(db, await GroupIdsAsync(id, ct), outside, ct);
+            var names = await db.Companies.AsNoTracking().Where(c => outside.Contains(c.Id)).OrderBy(c => c.Name).Select(c => c.Name).ToListAsync(ct);
+            Flash = names.Count == 1 ? $"{names[0]} nascosto ai gruppi gestiti." : $"{names.Count} clienti nascosti ai gruppi gestiti.";
+            return "clienti fuori dalla delega tolti ai gruppi gestiti: " + string.Join(", ", names);
+        }, ct);
 
     public Task<IActionResult> OnPostRenameAsync(int id, string? name, CancellationToken ct) =>
         ChangeAsync(id, async delegation =>
@@ -117,10 +186,11 @@ public sealed class DelegationModel(AppDbContext db, AuditService audit) : Launc
                 return null;
             }
 
+            await DelegationLists.CloseAsync(db, [groupId], await DelegationLists.RestrictedCompaniesAsync(db, id, groupId, ct), ct);
             db.DelegationGroups.Remove(row);
             db.GroupAssetRules.RemoveRange(await db.GroupAssetRules.Where(r => r.GroupId == groupId).ToListAsync(ct));
             var name = await db.UserGroups.AsNoTracking().Where(g => g.Id == groupId).Select(g => g.Name).FirstOrDefaultAsync(ct);
-            Flash = $"\"{name}\" non è più gestito: vede di nuovo tutti gli asset dei suoi clienti e layout.";
+            Flash = $"\"{name}\" non è più gestito. I clienti che la delega gli limitava sono usciti dal suo elenco: si riaggiungono dalla pagina del gruppo.";
             return $"gruppo tolto: {name}";
         }, ct);
 
@@ -166,6 +236,7 @@ public sealed class DelegationModel(AppDbContext db, AuditService audit) : Launc
                 return null;
             }
 
+            await DelegationLists.CloseAsync(db, await GroupIdsAsync(id, ct), [companyId], ct);
             db.DelegationCompanies.Remove(row);
             // Le scelte di questo cliente non servono più: se torna nella delega si riparte dal predefinito.
             db.GroupAssetRules.RemoveRange(await db.GroupAssetRules
@@ -173,8 +244,8 @@ public sealed class DelegationModel(AppDbContext db, AuditService audit) : Launc
                             && db.Assets.Any(a => a.Id == r.AssetId && a.CompanyId == companyId))
                 .ToListAsync(ct));
             var name = await CompanyNameAsync(companyId, ct);
-            Flash = $"{name} tolto dalla delega: i gruppi che lo hanno in elenco ne vedono di nuovo tutti gli asset.";
-            return "cliente tolto: " + name;
+            Flash = $"{name} tolto dalla delega e nascosto ai gruppi gestiti.";
+            return "cliente tolto e nascosto ai gruppi gestiti: " + name;
         }, ct);
 
     public async Task<IActionResult> OnPostDeleteAsync(int id, CancellationToken ct)
@@ -187,13 +258,18 @@ public sealed class DelegationModel(AppDbContext db, AuditService audit) : Launc
 
         var groups = await db.DelegationGroups.Where(g => g.DelegationId == id).ToListAsync(ct);
         var groupIds = groups.Select(g => g.GroupId).ToList();
+        foreach (var groupId in groupIds)
+        {
+            await DelegationLists.CloseAsync(db, [groupId], await DelegationLists.RestrictedCompaniesAsync(db, id, groupId, ct), ct);
+        }
+
         db.GroupAssetRules.RemoveRange(await db.GroupAssetRules.Where(r => groupIds.Contains(r.GroupId)).ToListAsync(ct));
         db.DelegationGroups.RemoveRange(groups);
         db.DelegationCompanies.RemoveRange(await db.DelegationCompanies.Where(c => c.DelegationId == id).ToListAsync(ct));
         db.Delegations.Remove(delegation);
         await db.SaveChangesAsync(ct);
         await audit.WriteAsync(new AuditEntry("delegation.delete", Email, Target: delegation.Name), HttpContext, ct);
-        Flash = $"Delega \"{delegation.Name}\" eliminata: i gruppi vedono di nuovo tutti gli asset dei loro clienti e layout.";
+        Flash = $"Delega \"{delegation.Name}\" eliminata. I clienti che limitava sono usciti dagli elenchi dei gruppi: si riaggiungono dalla pagina di ogni gruppo.";
         return RedirectToPage("/Admin/Delegations");
     }
 

@@ -330,7 +330,6 @@ form.inline { display: inline-flex; margin: 0; }
 .company-item.active .company-count { background: var(--primary); color: var(--primary-contrast); }
 
 .content { padding: 22px 28px 60px; min-width: 0; }
-.page-wide { max-width: 1200px; margin: 0 auto; padding: 26px 20px 60px; }
 .page-narrow { max-width: 900px; margin: 0 auto; padding: 26px 20px 60px; }
 .launcher-notice { display: flex; align-items: center; gap: 12px; margin-bottom: 18px; }
 .launcher-notice > svg { width: 20px; height: 20px; flex: none; }
@@ -601,10 +600,11 @@ div.issues { cursor: default; padding-right: 9px; }
 .selection-bar {
     position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 45;
     display: flex; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: center;
-    max-width: calc(100vw - 32px); padding: 10px 14px; border-radius: 12px;
+    width: max-content; max-width: calc(100vw - 32px); padding: 10px 14px; border-radius: 12px;
     background: var(--surface); border: 1px solid var(--border); box-shadow: var(--shadow-lg);
     animation: pop .12s ease-out;
 }
+.selection-bar .input { width: auto; max-width: 220px; }
 .selection-count { font-weight: 650; margin-right: 4px; }
 body.has-selection .toasts { bottom: 86px; }
 body.has-selection .content { padding-bottom: 96px; }
@@ -640,9 +640,25 @@ body.has-selection .content { padding-bottom: 96px; }
 .filter-bar input[type="search"] { flex: 1; min-width: 220px; }
 .bulk-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 8px 10px; margin-bottom: 10px; border-radius: var(--radius-sm); background: var(--primary-soft); }
 .bulk-bar .input { width: auto; }
-.visibility-bar { position: sticky; top: 64px; z-index: 5; }
 .table td.pick, .table th.pick { width: 28px; padding-right: 0; }
 .table td.pick input, .table th.pick input { width: 15px; height: 15px; accent-color: var(--primary); }
+
+/* --- Visibilità dei gruppi gestiti --- */
+
+.visibility-delegation { margin-top: 26px; }
+.visibility-company { grid-template-columns: 40px minmax(0, 1fr) auto; color: var(--text); text-decoration: none !important; }
+.visibility-groups { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
+.visibility-toggle { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); color: var(--muted); font: inherit; font-size: 13px; font-weight: 600; white-space: nowrap; cursor: pointer; transition: border-color .12s, background .12s; }
+.visibility-toggle svg { width: 14px; height: 14px; }
+.visibility-toggle:hover { border-color: var(--primary); }
+.visibility-toggle:focus-visible { outline: none; box-shadow: var(--ring); }
+.visibility-toggle.is-on { background: var(--ok-bg); border-color: var(--ok); color: var(--ok); }
+.visibility-toggle.is-todo { border-style: dashed; border-color: var(--warn); }
+.visibility-toggle.is-excluded { border-color: transparent; background: none; font-weight: 400; cursor: default; }
+.company-visible { width: 14px; height: 14px; flex: none; color: var(--ok); }
+.company-count.is-todo { background: var(--warn-bg); color: var(--warn); }
+.new-companies { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 14px; margin: 12px 0 18px; border: 1px solid var(--border); border-radius: var(--radius-sm); }
+.new-companies p { margin: 4px 0 0; }
 
 /* --- Notifiche --------------------------------------------------------- */
 
@@ -656,6 +672,8 @@ body.has-selection .content { padding-bottom: 96px; }
 @media (max-width: 1100px) {
     .asset { grid-template-columns: 16px 40px minmax(0, 1fr); }
     .asset-actions { grid-column: 1 / -1; justify-content: space-between; }
+    .visibility-company { grid-template-columns: 40px minmax(0, 1fr); }
+    .visibility-groups { grid-column: 1 / -1; justify-content: flex-start; }
     .extra-row { grid-template-columns: 1fr 1fr 1fr 34px; }
 }
 

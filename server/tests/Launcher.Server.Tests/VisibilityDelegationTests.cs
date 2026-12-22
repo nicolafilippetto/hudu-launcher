@@ -85,10 +85,10 @@ public sealed partial class IntegrationTests
         Assert.Contains("SRV-NOGW", await PageAsync(client, "/?c=2"), StringComparison.Ordinal);
 
         var boss = await SignedInClientAsync(manager);
-        Assert.Contains("0 di 2", await PageAsync(boss, "/visibilita"), StringComparison.Ordinal);
+        Assert.Contains(" 0/2<", await PageAsync(boss, "/visibilita"), StringComparison.Ordinal);
         await PostFormAsync(boss, $"/visibilita/{id}/1", new() { ["groupIds"] = Text(group), ["assetIds"] = "10", ["choice"] = "show" });
         var overview = await PageAsync(boss, "/visibilita");
-        Assert.Contains("1 di 2", overview, StringComparison.Ordinal);
+        Assert.Contains(" 1/2<", overview, StringComparison.Ordinal);
         Assert.Contains("1 da valutare", overview, StringComparison.Ordinal);
 
         var company = await PageAsync(client, "/?c=1");
@@ -262,8 +262,67 @@ public sealed partial class IntegrationTests
 
         await PostFormAsync(admin, url + "RemoveCompany", new() { ["companyId"] = "1" });
         Assert.Empty(await RulesAsync(group));
+        // Tolto dalla delega = nascosto ai gruppi gestiti, copia compresa.
+        foreach (var managed in new[] { group, copy })
+        {
+            Assert.True(await DbAsync(db => db.GroupCompanies.AnyAsync(c => c.GroupId == managed && c.CompanyId == 1, ct)));
+        }
+
         await PostFormAsync(admin, url + "Delete", []);
         Assert.False(await DbAsync(db => db.DelegationGroups.AnyAsync(g => g.DelegationId == id, ct)));
         Assert.True(await DbAsync(db => db.AuditEvents.AnyAsync(e => e.Action == "delegation.delete" && e.Target == name, ct)));
+    }
+
+    [Fact]
+    public async Task Taking_a_delegation_apart_never_reopens_what_it_hid()
+    {
+        await using var _ = await ExtraVmAsync();
+        var admin = await SignedInClientAsync("capo@example.com");
+        var (removed, first) = await TechnicianInGroupAsync(GroupListMode.Allow, [1, 2]);
+        var (deleted, second) = await TechnicianInGroupAsync(GroupListMode.Deny, []);
+        // Cliente 1 visibile di default, con un asset nascosto a mano; cliente 2 nascosto di default.
+        var id = await DelegationAsync(null, [first, second], (1, false), (2, true));
+        await PostFormAsync(admin, $"/visibilita/{id}/1", new() { ["groupIds"] = "all", ["assetIds"] = Text(ExtraVmId), ["choice"] = "hide" });
+        Assert.Single(await RulesAsync(first));
+        Assert.Single(await RulesAsync(second));
+
+        await PostFormAsync(admin, $"/Admin/Delegation/{id}?handler=RemoveGroup", new() { ["groupId"] = Text(first) });
+        await PostFormAsync(admin, $"/Admin/Delegation/{id}?handler=Delete", []);
+        foreach (var email in new[] { removed, deleted })
+        {
+            var client = await SignedInClientAsync(email);
+            Assert.Equal(HttpStatusCode.NotFound, (await PostApiAsync(client, "/api/connect", new { assetId = ExtraVmId, key = "primary", mode = "direct" })).StatusCode);
+            Assert.Equal(HttpStatusCode.NotFound, (await PostApiAsync(client, "/api/connect", new { assetId = 20, key = "primary", mode = "direct" })).StatusCode);
+        }
+    }
+
+    [Fact]
+    public async Task Admin_sees_and_closes_customers_left_outside_the_delegation()
+    {
+        await using var _ = await ExtraVmAsync();
+        var admin = await SignedInClientAsync("capo@example.com");
+        var (member, group) = await TechnicianInGroupAsync(GroupListMode.Allow, [1, 2]);
+        var id = await DelegationAsync(null, [group], (1, true));
+        Assert.Contains("1 cliente fuori dalla delega è visibile per intero", WebUtility.HtmlDecode(await PageAsync(admin, $"/Admin/Delegation/{id}")), StringComparison.Ordinal);
+
+        await PostFormAsync(admin, $"/Admin/Delegation/{id}?handler=CloseOutside", []);
+        Assert.DoesNotContain("fuori dalla delega è visibile", WebUtility.HtmlDecode(await PageAsync(admin, $"/Admin/Delegation/{id}")), StringComparison.Ordinal);
+        var client = await SignedInClientAsync(member);
+        Assert.DoesNotContain("SRV-NOGW", await PageAsync(client, "/?handler=Search&q=srv"), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Confirming_the_rest_hides_only_undecided_assets()
+    {
+        await using var _ = await ExtraVmAsync();
+        var admin = await SignedInClientAsync("capo@example.com");
+        var (_, first) = await TechnicianInGroupAsync(GroupListMode.Deny, []);
+        var (_, second) = await TechnicianInGroupAsync(GroupListMode.Deny, []);
+        var id = await DelegationAsync(null, [first, second], (1, true));
+        await PostFormAsync(admin, $"/visibilita/{id}/1", new() { ["toggle"] = $"{first}:10:show" });
+        await PostFormAsync(admin, $"/visibilita/{id}/1", new() { ["choice"] = "rest" });
+        Assert.Equal([(10, true), (ExtraVmId, false)], (await RulesAsync(first)).OrderBy(r => r.AssetId).Select(r => (r.AssetId, r.Visible)));
+        Assert.Equal([(10, false), (ExtraVmId, false)], (await RulesAsync(second)).OrderBy(r => r.AssetId).Select(r => (r.AssetId, r.Visible)));
+        Assert.DoesNotContain("da valutare", await PageAsync(admin, $"/visibilita/{id}/1"), StringComparison.Ordinal);
     }
 }

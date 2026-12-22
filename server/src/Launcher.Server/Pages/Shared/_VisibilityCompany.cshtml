@@ -1,0 +1,121 @@
+@model VisibilityCompanyView
+@{
+    var undecided = Model.HiddenByDefault ? Model.Assets.Count(a => a.Cells.Any(c => c.InLists && !c.Chosen)) : 0;
+}
+<form method="post" data-visibility-form>
+    <div class="page-head">
+        <div>
+            <h1>@Model.Company.Name</h1>
+            <div class="head-meta">
+                <span class="muted">@Model.Assets.Count asset</span>
+                <span class="chip" title="Vale per ogni asset su cui nessuno ha scelto, anche nuovo">@(Model.HiddenByDefault ? "nascosti finché non li scegli" : "visibili finché non li nascondi")</span>
+                @if (undecided > 0)
+                {
+                    <span class="chip chip-warn"><svg><use href="#i-alert" /></svg>@undecided da valutare</span>
+                }
+                <a class="link-subtle" href="/?c=@Model.Company.Id"><svg class="inline"><use href="#i-plug" /></svg>Connessioni</a>
+            </div>
+        </div>
+    </div>
+
+    @if (Model.Assets.Count == 0 || Model.Groups.Count == 0)
+    {
+        <div class="empty">
+            <svg class="empty-icon"><use href="#i-server" /></svg>
+            <p>@(Model.Groups.Count == 0 ? "Nessun gruppo gestito in questa delega." : "Nessun asset collegabile per questo cliente.")</p>
+        </div>
+    }
+    else
+    {
+        <div class="filter-bar">
+            <input class="input" type="search" placeholder="Filtra asset per nome, IP o sistema…" data-visibility-filter aria-label="Filtra asset" />
+            @if (undecided > 0)
+            {
+                <button class="btn btn-secondary" type="submit" name="choice" value="rest"
+                        title="Conferma nascosti gli asset su cui nessuno ha ancora scelto: non risultano più da valutare">
+                    <svg><use href="#i-eye-off" /></svg>Conferma nascosti i restanti
+                </button>
+            }
+        </div>
+        <p class="muted small">Clic su un gruppo per mostrargli o nascondergli l'asset: si salva subito. Con le caselle cambi più asset insieme.</p>
+    }
+
+    @if (Model.Groups.Count > 0)
+    {
+        @foreach (var layout in Model.Assets.GroupBy(a => a.Asset.LayoutName))
+        {
+            <section class="section">
+                <h2 class="section-title">
+                    <input type="checkbox" class="pick-all" data-visibility-pick-all title="Seleziona tutto il gruppo" aria-label="Seleziona tutti: @layout.Key" />
+                    <svg><use href="#i-server" /></svg>@layout.Key <span class="count">@layout.Count()</span>
+                </h2>
+                <div class="asset-list">
+                    @foreach (var row in layout)
+                    {
+                        var asset = row.Asset;
+                        <article class="asset" data-visibility-asset>
+                            <label class="asset-pick" title="Seleziona">
+                                <input type="checkbox" name="assetIds" value="@asset.Id" data-visibility-pick aria-label="Seleziona @asset.Name" />
+                            </label>
+                            <div class="asset-icon"><svg><use href="#i-server" /></svg></div>
+                            <div class="asset-main">
+                                <div class="asset-title">
+                                    <span class="asset-name">@asset.Name</span>
+                                    @if (row.HiddenInPortal)
+                                    {
+                                        <span class="chip" title="Nascosto per tutti dalle opzioni della connessione"><svg><use href="#i-eye-off" /></svg>nascosto nel portale</span>
+                                    }
+                                </div>
+                                <div class="asset-meta">
+                                    @if ((asset.IpamList().FirstOrDefault() ?? asset.PrimaryIp) is { Length: > 0 } ip)
+                                    {
+                                        <span class="mono">@ip</span>
+                                    }
+                                    <span>@(string.IsNullOrWhiteSpace(asset.OperatingSystem) ? asset.LayoutName : asset.OperatingSystem)</span>
+                                </div>
+                            </div>
+                            <div class="visibility-groups">
+                                @for (var i = 0; i < Model.Groups.Count; i++)
+                                {
+                                    var cell = row.Cells[i];
+                                    var group = Model.Groups[i];
+                                    @if (!cell.InLists)
+                                    {
+                                        <span class="visibility-toggle is-excluded" title="Il cliente o il layout non è tra quelli del gruppo: lo aggiunge un amministratore">@group.Name: escluso</span>
+                                    }
+                                    else
+                                    {
+                                        var todo = Model.HiddenByDefault && !cell.Chosen;
+                                        <button class="visibility-toggle @(cell.Visible ? "is-on" : "") @(todo ? "is-todo" : "")" type="submit" name="toggle"
+                                                value="@group.Id:@asset.Id:@(cell.Visible ? "hide" : "show")" data-visibility-key="@group.Id:@asset.Id"
+                                                aria-label="@asset.Name, @group.Name: @(cell.Visible ? "visibile" : todo ? "nascosto, da valutare" : "nascosto")"
+                                                title="@(cell.Visible ? "Visibile: clic per nasconderlo" : todo ? "Nascosto, da valutare: clic per mostrarlo" : "Nascosto: clic per mostrarlo")">
+                                            <svg><use href="#@(cell.Visible ? "i-eye" : "i-eye-off")" /></svg>@group.Name
+                                        </button>
+                                    }
+                                }
+                            </div>
+                        </article>
+                    }
+                </div>
+            </section>
+        }
+        <div class="selection-bar" data-visibility-bar hidden>
+            <span class="selection-count"></span>
+            <select class="input input-sm" name="groupIds" aria-label="Per quale gruppo">
+                @if (Model.Groups.Count > 1)
+                {
+                    <option value="@VisibilityModel.AllGroups">Tutti i gruppi</option>
+                }
+                @foreach (var group in Model.Groups)
+                {
+                    <option value="@group.Id">@group.Name</option>
+                }
+            </select>
+            <button class="btn btn-primary btn-sm" type="submit" name="choice" value="show">Mostra</button>
+            <button class="btn btn-secondary btn-sm" type="submit" name="choice" value="hide">Nascondi</button>
+            <button class="btn btn-secondary btn-sm" type="submit" name="choice" value="default" title="Toglie la scelta: vale di nuovo il predefinito del cliente">Predefinito</button>
+            <button class="btn btn-ghost btn-sm" type="button" data-visibility-clear>Deseleziona</button>
+        </div>
+    }
+</form>

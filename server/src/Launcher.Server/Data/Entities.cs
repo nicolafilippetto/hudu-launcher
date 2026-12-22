@@ -137,6 +137,11 @@ public sealed class VisibilityDelegation
     public required string Name { get; set; }
     /// <summary>Gruppo responsabile; null = decidono solo gli amministratori (es. gruppo eliminato).</summary>
     public int? ManagerGroupId { get; set; }
+    /// <summary>
+    /// Aggiunta automatica dei clienti nuovi (con gli asset nascosti): quelli con ID di Hudu maggiore di
+    /// questo. null = spenta. Si aggiorna a ogni sincronizzazione.
+    /// </summary>
+    public int? NewCompaniesAfterId { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }
     public string? UpdatedBy { get; set; }

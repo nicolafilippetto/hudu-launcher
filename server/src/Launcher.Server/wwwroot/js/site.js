@@ -293,6 +293,118 @@
         });
     }
 
+    // ------------------------------------------------------------------ visibilità dei gruppi gestiti
+
+    // Senza JavaScript il modulo funziona comunque: qui si salva senza ricaricare, tenendo posizione,
+    // filtro e caselle. La risposta è la stessa pagina: se ne prende il contenuto aggiornato.
+    var visibility = $("[data-visibility]");
+    if (visibility) {
+        var visibilitySaving = false;
+
+        var visiblePicks = function (root) {
+            return $$("[data-visibility-pick]", root).filter(function (b) { return !b.closest("[data-visibility-asset]").hidden; });
+        };
+
+        var renderVisibilityPicks = function () {
+            var picked = $$("[data-visibility-pick]:checked", visibility).length;
+            var bar = $("[data-visibility-bar]", visibility);
+            document.body.classList.toggle("has-selection", picked > 0);
+            if (bar) {
+                bar.hidden = picked === 0;
+                $(".selection-count", bar).textContent = picked === 1 ? "1 selezionato" : picked + " selezionati";
+            }
+            $$("[data-visibility-pick-all]", visibility).forEach(function (all) {
+                var boxes = visiblePicks(all.closest(".section"));
+                var on = boxes.filter(function (b) { return b.checked; }).length;
+                all.checked = boxes.length > 0 && on === boxes.length;
+                all.indeterminate = on > 0 && on < boxes.length;
+            });
+        };
+
+        var filterVisibility = function () {
+            var filter = $("[data-visibility-filter]", visibility);
+            if (!filter) { return; }
+            var terms = filter.value.toLowerCase().trim().split(/\s+/).filter(Boolean);
+            $$("[data-visibility-asset]", visibility).forEach(function (row) {
+                var text = $(".asset-main", row).textContent.toLowerCase();
+                row.hidden = !terms.every(function (t) { return text.indexOf(t) >= 0; });
+                // Un asset che non si vede non resta selezionato: la barra non cambia nulla di nascosto.
+                if (row.hidden) { $("[data-visibility-pick]", row).checked = false; }
+            });
+            $$(".section", visibility).forEach(function (section) {
+                section.hidden = $$("[data-visibility-asset]", section).every(function (row) { return row.hidden; });
+            });
+            renderVisibilityPicks();
+        };
+
+        visibility.addEventListener("input", function (event) {
+            if (event.target.matches("[data-visibility-filter]")) { filterVisibility(); }
+        });
+        visibility.addEventListener("keydown", function (event) {
+            // Invio nel filtro o su una casella non deve salvare nulla.
+            if (event.key === "Enter" && event.target.matches("input")) { event.preventDefault(); }
+        });
+        visibility.addEventListener("change", function (event) {
+            if (event.target.matches("[data-visibility-pick-all]")) {
+                visiblePicks(event.target.closest(".section")).forEach(function (b) { b.checked = event.target.checked; });
+            }
+            renderVisibilityPicks();
+        });
+        visibility.addEventListener("click", function (event) {
+            if (event.target.closest("[data-visibility-clear]")) {
+                $$("[data-visibility-pick]", visibility).forEach(function (b) { b.checked = false; });
+                renderVisibilityPicks();
+            }
+        });
+        visibility.addEventListener("submit", async function (event) {
+            var form = event.target;
+            var button = event.submitter;
+            if (!form.matches("[data-visibility-form]") || !button) { return; }
+            event.preventDefault();
+            if (visibilitySaving) { return; }
+            visibilitySaving = true;
+            var single = button.name === "toggle";
+            var data = new FormData(form);
+            data.set(button.name, button.value);
+            var filterText = $("[data-visibility-filter]", form).value;
+            var picked = single ? $$("[data-visibility-pick]:checked", form).map(function (b) { return b.value; }) : [];
+            var key = button.getAttribute("data-visibility-key");
+            busy(button, true);
+            try {
+                var response = await fetch(form.action || window.location.href, {
+                    method: "POST", credentials: "same-origin", headers: { "X-Requested-With": "fetch" }, body: data
+                });
+                if (!response.ok) { throw new Error(await readError(response)); }
+                var page = new DOMParser().parseFromString(await response.text(), "text/html");
+                var fresh = $("[data-visibility]", page);
+                // Sessione scaduta: la risposta è la pagina di accesso.
+                if (!fresh) { window.location.reload(); return; }
+                $$(".alert[role]", fresh).forEach(function (alert) {
+                    toast(alert.textContent.trim(), alert.getAttribute("role") === "alert" ? "error" : "ok");
+                    alert.remove();
+                });
+                visibility.replaceChildren.apply(visibility, Array.prototype.slice.call(fresh.childNodes));
+                $$("[data-visibility-pick]", visibility).forEach(function (b) { b.checked = picked.indexOf(b.value) >= 0; });
+                var filter = $("[data-visibility-filter]", visibility);
+                if (filter) { filter.value = filterText; }
+                filterVisibility();
+                renderVisibilityPicks();
+                var current = $("[data-company-list] .company-item.active");
+                var updated = $("[data-company-list] .company-item.active", page);
+                if (current && updated) { current.replaceChildren.apply(current, Array.prototype.slice.call(updated.childNodes)); }
+                var same = key && $('[data-visibility-key="' + key + '"]', visibility);
+                if (same) { same.focus({ preventScroll: true }); }
+            } catch (error) {
+                toast(error.message, "error");
+                busy(button, false);
+            } finally {
+                visibilitySaving = false;
+            }
+        });
+        // Il browser può ripristinare le caselle tornando indietro.
+        window.addEventListener("pageshow", renderVisibilityPicks);
+    }
+
     // ------------------------------------------------------------------ connessione
 
     // ------------------------------------------------------------------ selezione multipla
@@ -344,6 +456,8 @@
     }
 
     function renderSelection() {
+        // La pagina della visibilità ha una selezione sua.
+        if ($("[data-visibility]")) { return; }
         $$("[data-pick]").forEach(function (box) { box.checked = isSelected(box.getAttribute("data-pick")); });
         $$("[data-pick-all]").forEach(function (all) {
             var boxes = $$("[data-pick]", all.closest(".section"));
@@ -774,17 +888,6 @@
         $$("tbody tr", table).forEach(function (row) {
             var text = row.textContent.toLowerCase();
             row.hidden = !terms.every(function (t) { return text.indexOf(t) >= 0; });
-        });
-    });
-
-    // Casella nell'intestazione: spunta tutte le righe della tabella, solo quelle non escluse dalla ricerca.
-    document.addEventListener("change", function (event) {
-        var all = event.target.closest("[data-pick-rows]");
-        var table = all && document.getElementById(all.getAttribute("data-pick-rows"));
-        if (!table) { return; }
-        $$("tbody tr", table).forEach(function (row) {
-            var box = $("td.pick input", row);
-            if (box && !row.hidden) { box.checked = all.checked; }
         });
     });
 

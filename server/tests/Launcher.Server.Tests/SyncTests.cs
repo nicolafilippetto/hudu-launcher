@@ -81,6 +81,50 @@ public sealed class SyncTests
         Assert.Equal(["Critical", "Da rivedere"], await db.FlagTypes.AsNoTracking().OrderBy(t => t.Id).Select(t => t.Name).ToListAsync(TestContext.Current.CancellationToken));
     }
 
+    [Fact]
+    public async Task New_customers_join_the_delegation_hidden_and_removed_ones_stay_out()
+    {
+        using var factory = new ConsoleTokenFactory { HuduCompanies = [1, 2, 3] };
+        await factory.SeedAsync();
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var sync = scope.ServiceProvider.GetRequiredService<SyncService>();
+        var ct = TestContext.Current.CancellationToken;
+        var now = DateTimeOffset.UtcNow;
+        db.UserGroups.AddRange(
+            new UserGroup { Id = 501, Name = "Consentiti", Mode = GroupListMode.Allow, CreatedAt = now, UpdatedAt = now },
+            new UserGroup { Id = 502, Name = "Negati", Mode = GroupListMode.Deny, CreatedAt = now, UpdatedAt = now });
+        // I clienti 1-3 sono già noti e l'amministratore li ha lasciati fuori.
+        db.Delegations.AddRange(
+            new VisibilityDelegation { Id = 51, Name = "Automatica", NewCompaniesAfterId = 3, CreatedAt = now, UpdatedAt = now },
+            new VisibilityDelegation { Id = 52, Name = "Manuale", CreatedAt = now, UpdatedAt = now });
+        db.DelegationGroups.AddRange(new DelegationGroup { GroupId = 501, DelegationId = 51 }, new DelegationGroup { GroupId = 502, DelegationId = 51 });
+        await db.SaveChangesAsync(ct);
+
+        async Task<List<(int Delegation, int Company, bool Hidden)>> DelegatedAsync() =>
+            (await db.DelegationCompanies.AsNoTracking().OrderBy(c => c.CompanyId).ToListAsync(ct)).Select(c => (c.DelegationId, c.CompanyId, c.HiddenByDefault)).ToList();
+
+        Assert.True((await sync.RunAsync("test", ct)).Success);
+        Assert.Empty(await DelegatedAsync());
+
+        // Arriva il 7: nella sola delega automatica, nascosto; solo il gruppo dei consentiti ne ha bisogno in elenco.
+        factory.HuduCompanies = [1, 2, 3, 7];
+        Assert.True((await sync.RunAsync("test", ct)).Success);
+        Assert.Equal([(51, 7, true)], await DelegatedAsync());
+        Assert.Equal([(501, 7)], (await db.GroupCompanies.AsNoTracking().ToListAsync(ct)).Select(c => (c.GroupId, c.CompanyId)));
+        Assert.True(await db.AuditEvents.AnyAsync(e => e.Action == "delegation.update" && e.Target == "Automatica", ct));
+
+        // Tolto a mano, sparito da Hudu e poi tornato: non rientra.
+        await db.DelegationCompanies.ExecuteDeleteAsync(ct);
+        await db.GroupCompanies.ExecuteDeleteAsync(ct);
+        factory.HuduCompanies = [1, 2, 3];
+        Assert.True((await sync.RunAsync("test", ct)).Success);
+        factory.HuduCompanies = [1, 2, 3, 7];
+        Assert.True((await sync.RunAsync("test", ct)).Success);
+        Assert.Empty(await DelegatedAsync());
+        Assert.Empty(await db.GroupCompanies.AsNoTracking().ToListAsync(ct));
+    }
+
     /// <summary>Come RustDesk Server Pro con un token della console: GET sì, POST no.</summary>
     private sealed class ConsoleTokenFactory : LauncherFactory
     {

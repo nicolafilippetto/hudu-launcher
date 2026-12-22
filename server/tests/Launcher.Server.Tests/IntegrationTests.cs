@@ -39,6 +39,9 @@ public class LauncherFactory : WebApplicationFactory<Program>
     /// <summary>Launcher finto incluso nel portale: versione 1.4.0, installer, feed firmato.</summary>
     public string ReleasesDir => Path.Combine(_dataDir, "launcher-release");
 
+    /// <summary>ID dei clienti che restituisce Hudu alla sincronizzazione (di norma nessuno).</summary>
+    public List<int> HuduCompanies { get; set; } = [];
+
     public RsaSecurityKey SigningKey { get; } = new(RSA.Create(2048)) { KeyId = "test" };
 
     public LauncherFactory()
@@ -63,7 +66,7 @@ public class LauncherFactory : WebApplicationFactory<Program>
         builder.UseEnvironment("Testing");
         builder.ConfigureTestServices(services =>
         {
-            services.AddHttpClient(HuduClient.HttpClientName).ConfigurePrimaryHttpMessageHandler(() => new FakeHudu());
+            services.AddHttpClient(HuduClient.HttpClientName).ConfigurePrimaryHttpMessageHandler(() => new FakeHudu(this));
             // RustDesk irraggiungibile: ogni richiesta va in timeout, come da una rete che scarta i pacchetti.
             services.AddHttpClient(RustDeskClient.HttpClientName).ConfigurePrimaryHttpMessageHandler(CreateRustDeskHandler);
             // Niente sincronizzazioni in background durante i test: i dati li prepara SeedAsync.
@@ -166,7 +169,7 @@ public class LauncherFactory : WebApplicationFactory<Program>
     public const string FakeKey = "-----BEGIN OPENSSH PRIVATE KEY-----\nQUJDRA==\n-----END OPENSSH PRIVATE KEY-----\n";
 
     /// <summary>Hudu finto: risponde solo alla lettura della credenziale 501 (e ai suoi allegati).</summary>
-    private sealed class FakeHudu : HttpMessageHandler
+    private sealed class FakeHudu(LauncherFactory factory) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
@@ -263,6 +266,15 @@ public class LauncherFactory : WebApplicationFactory<Program>
                             {"id":71,"flag_type_id":4,"flagable_type":"Asset","flagable_id":20,"description":"Da rivedere"}]}
                           """
                         : """{"flags":[]}""", System.Text.Encoding.UTF8, "application/json"),
+                });
+            }
+
+            if (name == "companies" && factory.HuduCompanies.Count > 0)
+            {
+                var companies = request.RequestUri!.Query.Contains("page=1&", StringComparison.Ordinal) ? factory.HuduCompanies : [];
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = JsonContent.Create(new { companies = companies.Select(id => new { id, name = "Cliente " + id }) }),
                 });
             }
 
