@@ -150,6 +150,9 @@ public sealed partial class IntegrationTests
         await SetSettingAsync(SettingKeys.HuduConfirmFlagTypes, confirmTypes);
         using var scope = factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        // Si parte da zero: altri test (es. "Aggiorna da Hudu") possono aver già letto i flag del finto Hudu.
+        await db.CompanyFlags.ExecuteDeleteAsync(ct);
+        await db.FlagTypes.ExecuteDeleteAsync(ct);
         db.FlagTypes.Add(new CachedFlagType { Id = 3, Name = "Critical" });
         db.FlagTypes.Add(new CachedFlagType { Id = 4, Name = "Da rivedere" });
         db.CompanyFlags.Add(new CachedCompanyFlag { Id = 80, CompanyId = 1, FlagTypeId = 3, Description = "<p><b>Manutenzione in corso</b>, sentire il referente</p>", CreatedAt = DateTimeOffset.UtcNow });

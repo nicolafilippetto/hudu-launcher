@@ -1349,6 +1349,9 @@ public sealed partial class IntegrationTests(LauncherFactory factory) : IClassFi
             // Hudu finto restituisce elenchi vuoti: si rimette l'asset di prova del cliente 2.
             using var scope = factory.Services.CreateScope();
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            // I flag del finto Hudu non devono restare per gli altri test.
+            await db.CompanyFlags.ExecuteDeleteAsync(TestContext.Current.CancellationToken);
+            await db.FlagTypes.ExecuteDeleteAsync(TestContext.Current.CancellationToken);
             if (!await db.Assets.AnyAsync(a => a.Id == 20, TestContext.Current.CancellationToken))
             {
                 db.Assets.Add(new CachedAsset { Id = 20, CompanyId = 2, LayoutId = 28, LayoutName = "Virtual Machines", Name = "SRV-NOGW", PrimaryIp = "10.0.0.20", SearchText = "srv-nogw" });
