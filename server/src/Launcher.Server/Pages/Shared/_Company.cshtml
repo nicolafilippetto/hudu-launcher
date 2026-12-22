@@ -1,8 +1,12 @@
 @inject Launcher.Server.Pages.LayoutInfo Info
 @model CompanyView
 @inject Launcher.Server.Security.AccessService AccessService
+@inject VisibilityService Visibility
 @{
     var access = await AccessService.ForUserAsync(User);
+    // Il gateway vale per tutto il cliente: chi ne vede solo una parte (delega) non lo cambia.
+    var canEditGateway = access.CanEditConnections && !access.IsDelegated(Model.Company.Id);
+    var delegations = await Visibility.ForCompanyAsync(User.GetEmail() ?? "", Model.Company.Id);
     var attention = Model.Groups.SelectMany(g => g).Count(a => a.NeedsAttention);
     // Come il modello della pagina: "true" in qualunque maiuscolo/minuscolo.
     var showHidden = bool.TryParse(Context.Request.Query["hidden"], out var hiddenQuery) && hiddenQuery;
@@ -29,10 +33,16 @@
             <a class="link-subtle" href="/?c=@Model.Company.Id@(showHidden ? "" : "&hidden=true")">
                 @(showHidden ? "Nascondi gli asset nascosti" : "Mostra anche gli asset nascosti")
             </a>
+            @foreach (var delegation in delegations)
+            {
+                <a class="link-subtle" href="/visibilita/@delegation.Id/@Model.Company.Id" title="Scegli quali asset vedono i gruppi gestiti">
+                    <svg class="inline"><use href="#i-eye" /></svg>Visibilità @delegation.Name
+                </a>
+            }
         </div>
     </div>
 
-    @if (Info.RustDeskEnabled && !access.CanEditConnections)
+    @if (Info.RustDeskEnabled && !canEditGateway)
     {
         <div class="gateway-box">
             <div class="gateway-summary">

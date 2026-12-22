@@ -1,5 +1,6 @@
 @inject LayoutInfo Info
 @inject Launcher.Server.Security.AccessService AccessService
+@inject VisibilityService Visibility
 @{
     var canEdit = User.Identity?.IsAuthenticated == true && (await AccessService.ForUserAsync(User)).CanEditConnections;
     var title = ViewData["Title"] as string;
@@ -59,6 +60,12 @@
                     {
                         <span class="badge">@pendingUsers</span>
                     }
+                </a>
+            }
+            @if (User.Identity?.IsAuthenticated == true && await Visibility.ManagesAnyAsync(User.GetEmail() ?? ""))
+            {
+                <a class="btn btn-ghost" href="/visibilita" title="Visibilità: scegli quali asset vedono i gruppi che gestisci">
+                    <svg><use href="#i-eye" /></svg><span class="hide-sm">Visibilità</span>
                 </a>
             }
             @if (Info.PersonalCredentials)

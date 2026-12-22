@@ -50,6 +50,21 @@
     </form>
 </dialog>
 
+@if (Model.ManagedBy is { } managedBy)
+{
+    <div class="alert alert-info">Gli asset visibili di alcuni clienti si scelgono nella delega <a href="/Admin/Delegation/@managedBy.Id"><strong>@managedBy.Name</strong></a>: qui restano validi clienti, layout e permessi.</div>
+}
+@if (Model.Manages.Count > 0)
+{
+    <div class="alert alert-info">
+        I membri di questo gruppo sono responsabili di:
+        @foreach (var delegation in Model.Manages)
+        {
+            <a class="chip chip-link" href="/Admin/Delegation/@delegation.Id">@delegation.Name</a>
+        }
+    </div>
+}
+
 <nav class="conn-tabs page-tabs" aria-label="Sezioni del gruppo">
     <a class="@TabClass("members")" href="/Admin/Group/@group.Id?tab=members"><svg><use href="#i-users" /></svg><span>Membri</span><span class="count">@Model.Members.Count</span></a>
     <a class="@TabClass("customers")" href="/Admin/Group/@group.Id?tab=customers"><svg><use href="#i-building" /></svg><span>Clienti</span></a>

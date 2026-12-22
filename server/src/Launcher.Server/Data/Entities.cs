@@ -127,6 +127,47 @@ public sealed class GroupLayout
     public int LayoutId { get; set; }
 }
 
+/// <summary>
+/// Delega di visibilità: i membri del gruppo responsabile scelgono, per i clienti della delega, quali
+/// singoli asset vedono i gruppi gestiti. Restringe soltanto: clienti e layout dei gruppi restano validi.
+/// </summary>
+public sealed class VisibilityDelegation
+{
+    public int Id { get; set; }
+    public required string Name { get; set; }
+    /// <summary>Gruppo responsabile; null = decidono solo gli amministratori (es. gruppo eliminato).</summary>
+    public int? ManagerGroupId { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+    public DateTimeOffset UpdatedAt { get; set; }
+    public string? UpdatedBy { get; set; }
+}
+
+/// <summary>Gruppo gestito da una delega. La chiave è il gruppo: sta in una sola delega, così non c'è nulla da sommare.</summary>
+public sealed class DelegationGroup
+{
+    public int GroupId { get; set; }
+    public int DelegationId { get; set; }
+}
+
+/// <summary>Cliente di una delega, con quello che vedono i gruppi gestiti finché il responsabile non sceglie.</summary>
+public sealed class DelegationCompany
+{
+    public int DelegationId { get; set; }
+    public int CompanyId { get; set; }
+    /// <summary>true = gli asset (anche i nuovi) sono nascosti finché non si scelgono; false = visibili finché non si nascondono.</summary>
+    public bool HiddenByDefault { get; set; }
+}
+
+/// <summary>Scelta esplicita su un asset per un gruppo gestito. Senza riga vale il predefinito del cliente.</summary>
+public sealed class GroupAssetRule
+{
+    public int GroupId { get; set; }
+    public int AssetId { get; set; }
+    public bool Visible { get; set; }
+    public DateTimeOffset UpdatedAt { get; set; }
+    public string? UpdatedBy { get; set; }
+}
+
 /// <summary>Impostazione del portale. I valori segreti sono cifrati.</summary>
 public sealed class Setting
 {

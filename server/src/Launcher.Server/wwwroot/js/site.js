@@ -777,6 +777,17 @@
         });
     });
 
+    // Casella nell'intestazione: spunta tutte le righe della tabella, solo quelle non escluse dalla ricerca.
+    document.addEventListener("change", function (event) {
+        var all = event.target.closest("[data-pick-rows]");
+        var table = all && document.getElementById(all.getAttribute("data-pick-rows"));
+        if (!table) { return; }
+        $$("tbody tr", table).forEach(function (row) {
+            var box = $("td.pick input", row);
+            if (box && !row.hidden) { box.checked = all.checked; }
+        });
+    });
+
     // Credenziali personali: biglietto appena creato dal portale, si apre il Launcher per salvarla.
     // Il link è scritto dal server; qui si clicca soltanto, e solo se porta al Launcher.
     var launch = $("a[data-launch]");

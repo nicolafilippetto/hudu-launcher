@@ -1,0 +1,172 @@
+@page "{id:int}"
+@model Launcher.Server.Pages.Admin.DelegationModel
+@{
+    ViewData["Title"] = Model.Delegation.Name + " · Deleghe";
+    ViewData["AdminSection"] = "delegations";
+    var delegation = Model.Delegation;
+}
+<nav class="crumbs small muted"><a href="/Admin/Delegations">Deleghe di visibilità</a> / @delegation.Name</nav>
+<div class="page-head">
+    <div>
+        <h1>@delegation.Name</h1>
+        <p class="muted small">Ultima modifica @Format.Relative(delegation.UpdatedAt)@(delegation.UpdatedBy is null ? "" : $" da {delegation.UpdatedBy}")</p>
+    </div>
+    <div class="actions">
+        <a class="btn btn-secondary" href="/visibilita"><svg><use href="#i-eye" /></svg>Riepilogo della visibilità</a>
+        <button type="button" class="btn btn-secondary" data-open-dialog="delegation-rename"><svg><use href="#i-pencil" /></svg>Rinomina</button>
+        <form method="post" asp-page-handler="Delete" asp-route-id="@delegation.Id" class="inline"
+              data-confirm="Eliminare la delega &quot;@delegation.Name&quot;? Le scelte si perdono e i gruppi gestiti vedranno di nuovo tutti gli asset dei loro clienti.">
+            <button class="btn btn-danger" type="submit"><svg><use href="#i-trash" /></svg>Elimina</button>
+        </form>
+    </div>
+</div>
+
+<dialog class="modal modal-sm" id="delegation-rename" aria-label="Rinomina la delega">
+    <header class="modal-head">
+        <h2>Rinomina la delega</h2>
+        <button type="button" class="btn btn-ghost btn-icon" data-close-modal title="Chiudi"><svg><use href="#i-x" /></svg></button>
+    </header>
+    <form method="post" asp-page-handler="Rename" asp-route-id="@delegation.Id" class="modal-pad stack">
+        <label class="field"><span>Nome</span><input class="input" name="name" value="@delegation.Name" maxlength="100" required autocomplete="off" /></label>
+        <div class="actions"><button class="btn btn-primary" type="submit">Salva</button></div>
+    </form>
+</dialog>
+
+<section class="card">
+    <h2 class="card-title">Gruppo responsabile</h2>
+    <p class="muted small">
+        I suoi membri scelgono gli asset dalla pagina <strong>Visibilità</strong>, solo tra i clienti e gli asset che vedono loro.
+        Non possono cambiare membri, permessi o questa configurazione. Non possono essere responsabili i gruppi gestiti e il gruppo predefinito, dove finiscono i nuovi utenti.
+    </p>
+    <form method="post" asp-page-handler="Manager" asp-route-id="@delegation.Id" class="inline-form">
+        <select class="input" name="groupId" aria-label="Gruppo responsabile">
+            <option value="">Nessuno: solo gli amministratori</option>
+            @foreach (var group in Model.ManagerOptions)
+            {
+                <option value="@group.Id" selected="@(group.Id == delegation.ManagerGroupId)">@group.Name</option>
+            }
+        </select>
+        <button class="btn btn-primary" type="submit">Salva</button>
+    </form>
+</section>
+
+<section class="card">
+    <h2 class="card-title">Gruppi gestiti <span class="count">@Model.Groups.Count</span></h2>
+    <p class="muted small">Il responsabile sceglie separatamente per ogni gruppo. Un gruppo può stare in una sola delega.</p>
+    @if (Model.GroupOptions.Count > 0)
+    {
+        <form method="post" asp-page-handler="AddGroup" asp-route-id="@delegation.Id" class="inline-form">
+            <select class="input" name="groupId" required aria-label="Gruppo da aggiungere">
+                @foreach (var group in Model.GroupOptions)
+                {
+                    <option value="@group.Id">@group.Name</option>
+                }
+            </select>
+            <button class="btn btn-primary" type="submit"><svg><use href="#i-plus" /></svg>Aggiungi</button>
+        </form>
+    }
+    @if (Model.Groups.Count == 0)
+    {
+        <div class="empty-box muted">Nessuno. La delega non ha effetto finché non aggiungi un gruppo.</div>
+    }
+    else
+    {
+        <div class="table-wrap">
+            <table class="table table-compact list-table">
+                <tbody>
+                    @foreach (var group in Model.Groups)
+                    {
+                        <tr>
+                            <td><a href="/Admin/Group/@group.Id">@group.Name</a></td>
+                            <td class="row-actions">
+                                <form method="post" asp-page-handler="RemoveGroup" asp-route-id="@delegation.Id" class="inline"
+                                      data-confirm="Togliere &quot;@group.Name&quot;? Le scelte si perdono e il gruppo vedrà di nuovo tutti gli asset dei suoi clienti.">
+                                    <input type="hidden" name="groupId" value="@group.Id" />
+                                    <button class="btn btn-ghost btn-sm" type="submit"><svg><use href="#i-x" /></svg>Togli</button>
+                                </form>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+</section>
+
+<section class="card">
+    <h2 class="card-title">Clienti <span class="count">@Model.Companies.Count</span></h2>
+    <p class="muted small">
+        Per ogni cliente scegli cosa vedono i gruppi gestiti <strong>finché il responsabile non decide</strong>, anche per gli asset nuovi.
+        I clienti che non aggiungi restano come oggi. Un gruppo vede un cliente solo se è anche tra i suoi, nella pagina Gruppi.
+    </p>
+    <form method="post" asp-page-handler="AddCompanies" asp-route-id="@delegation.Id" class="stack pick-form">
+        <label class="field">
+            <span>Aggiungi clienti</span>
+            <input class="input" type="search" placeholder="Cerca per filtrare l'elenco…" data-filter-options="delegation-company-pick" aria-label="Filtra i clienti" />
+        </label>
+        <select class="input pick-select" id="delegation-company-pick" name="companyIds" multiple size="8" aria-label="Clienti da aggiungere">
+            @foreach (var company in Model.OtherCompanies)
+            {
+                <option value="@company.Id">@company.Name</option>
+            }
+        </select>
+        <label class="choice">
+            <input type="radio" name="mode" value="hidden" checked />
+            <span><strong>Asset nascosti di default</strong><br /><span class="muted small">Si vedono solo quelli scelti dal responsabile. Il cliente non compare finché non ne sceglie almeno uno.</span></span>
+        </label>
+        <label class="choice">
+            <input type="radio" name="mode" value="visible" />
+            <span><strong>Asset visibili di default</strong><br /><span class="muted small">Si vedono tutti, tranne quelli nascosti dal responsabile.</span></span>
+        </label>
+        <div class="actions">
+            <span class="muted small">Ctrl o Maiusc per sceglierne più di uno.</span>
+            <button class="btn btn-primary" type="submit" disabled="@(Model.OtherCompanies.Count == 0)"><svg><use href="#i-plus" /></svg>Aggiungi</button>
+        </div>
+    </form>
+
+    @if (Model.Companies.Count == 0)
+    {
+        <div class="empty-box muted">Nessuno. I gruppi gestiti vedono tutti gli asset dei loro clienti.</div>
+    }
+    else
+    {
+        <div class="table-wrap">
+            <table class="table table-compact list-table">
+                <tbody>
+                    @foreach (var company in Model.Companies)
+                    {
+                        <tr>
+                            <td>
+                                @if (company.Name is null)
+                                {
+                                    <text>Cliente @company.Id</text> <span class="chip">non più in Hudu</span>
+                                }
+                                else
+                                {
+                                    <a href="/visibilita/@delegation.Id/@company.Id">@company.Name</a>
+                                }
+                            </td>
+                            <td>
+                                <form method="post" asp-page-handler="CompanyDefault" asp-route-id="@delegation.Id" class="inline" data-autosubmit>
+                                    <input type="hidden" name="companyId" value="@company.Id" />
+                                    <select class="input input-sm" name="mode" aria-label="Predefinito di @company.Name">
+                                        <option value="hidden" selected="@company.HiddenByDefault">asset nascosti</option>
+                                        <option value="visible" selected="@(!company.HiddenByDefault)">asset visibili</option>
+                                    </select>
+                                    <noscript><button class="btn btn-secondary btn-sm" type="submit">Applica</button></noscript>
+                                </form>
+                            </td>
+                            <td class="row-actions">
+                                <form method="post" asp-page-handler="RemoveCompany" asp-route-id="@delegation.Id" class="inline"
+                                      data-confirm="Togliere &quot;@company.Name&quot;? Le scelte si perdono e i gruppi gestiti che hanno il cliente ne vedranno di nuovo tutti gli asset.">
+                                    <input type="hidden" name="companyId" value="@company.Id" />
+                                    <button class="btn btn-ghost btn-sm" type="submit"><svg><use href="#i-x" /></svg>Togli</button>
+                                </form>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+</section>

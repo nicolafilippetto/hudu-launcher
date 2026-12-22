@@ -16,6 +16,10 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : Ident
     public DbSet<UserGroup> UserGroups => Set<UserGroup>();
     public DbSet<GroupCompany> GroupCompanies => Set<GroupCompany>();
     public DbSet<GroupLayout> GroupLayouts => Set<GroupLayout>();
+    public DbSet<VisibilityDelegation> Delegations => Set<VisibilityDelegation>();
+    public DbSet<DelegationGroup> DelegationGroups => Set<DelegationGroup>();
+    public DbSet<DelegationCompany> DelegationCompanies => Set<DelegationCompany>();
+    public DbSet<GroupAssetRule> GroupAssetRules => Set<GroupAssetRule>();
     public DbSet<Setting> Settings => Set<Setting>();
     public DbSet<BrandingAsset> Branding => Set<BrandingAsset>();
     public DbSet<LayoutConfig> LayoutConfigs => Set<LayoutConfig>();
@@ -69,6 +73,20 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : Ident
         });
         builder.Entity<GroupCompany>().HasKey(x => new { x.GroupId, x.CompanyId });
         builder.Entity<GroupLayout>().HasKey(x => new { x.GroupId, x.LayoutId });
+        builder.Entity<VisibilityDelegation>(e =>
+        {
+            e.Property(x => x.Name).HasMaxLength(100);
+            e.HasIndex(x => x.Name).IsUnique();
+            e.HasIndex(x => x.ManagerGroupId);
+        });
+        builder.Entity<DelegationGroup>(e =>
+        {
+            e.HasKey(x => x.GroupId);
+            e.Property(x => x.GroupId).ValueGeneratedNever();
+            e.HasIndex(x => x.DelegationId);
+        });
+        builder.Entity<DelegationCompany>().HasKey(x => new { x.DelegationId, x.CompanyId });
+        builder.Entity<GroupAssetRule>().HasKey(x => new { x.GroupId, x.AssetId });
         builder.Entity<Setting>().HasKey(x => x.Key);
         builder.Entity<BrandingAsset>().HasKey(x => x.Kind);
         builder.Entity<LayoutConfig>(e =>

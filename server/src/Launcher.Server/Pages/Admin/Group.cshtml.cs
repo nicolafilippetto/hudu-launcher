@@ -29,6 +29,10 @@ public sealed class GroupModel(AppDbContext db, AuditService audit) : LauncherPa
     /// <summary>Layout collegabili (attivi nelle impostazioni) che non sono nell'elenco.</summary>
     public IReadOnlyList<GroupLayoutRow> OtherLayouts { get; private set; } = [];
 
+    /// <summary>Delega che gestisce il gruppo, se c'è, e deleghe di cui è responsabile.</summary>
+    public VisibilityDelegation? ManagedBy { get; private set; }
+    public IReadOnlyList<VisibilityDelegation> Manages { get; private set; } = [];
+
     public async Task<IActionResult> OnGetAsync(int id, string? tab, CancellationToken ct)
     {
         if (await db.UserGroups.AsNoTracking().FirstOrDefaultAsync(g => g.Id == id, ct) is not { } group)
@@ -38,6 +42,8 @@ public sealed class GroupModel(AppDbContext db, AuditService audit) : LauncherPa
 
         Group = group;
         Tab = Tabs.Contains(tab) ? tab! : "members";
+        ManagedBy = await db.Delegations.AsNoTracking().FirstOrDefaultAsync(d => db.DelegationGroups.Any(g => g.GroupId == id && g.DelegationId == d.Id), ct);
+        Manages = await db.Delegations.AsNoTracking().Where(d => d.ManagerGroupId == id).OrderBy(d => d.Name).ToListAsync(ct);
         var groups = await db.UserGroups.AsNoTracking().ToDictionaryAsync(g => g.Id, ct);
         var defaultId = groups.Values.FirstOrDefault(g => g.IsDefault)?.Id;
         var technicians = await db.PortalUsers.AsNoTracking()
@@ -307,6 +313,14 @@ public sealed class GroupModel(AppDbContext db, AuditService audit) : LauncherPa
         db.GroupCompanies.AddRange(companies.Select(c => new GroupCompany { GroupId = copy.Id, CompanyId = c }));
         var layouts = await db.GroupLayouts.AsNoTracking().Where(g => g.GroupId == id).Select(g => g.LayoutId).ToListAsync(ct);
         db.GroupLayouts.AddRange(layouts.Select(l => new GroupLayout { GroupId = copy.Id, LayoutId = l }));
+        // La copia di un gruppo gestito resta nella stessa delega, con le stesse scelte: altrimenti vedrebbe di più dell'originale.
+        if (await db.DelegationGroups.AsNoTracking().FirstOrDefaultAsync(g => g.GroupId == id, ct) is { } managed)
+        {
+            db.DelegationGroups.Add(new DelegationGroup { GroupId = copy.Id, DelegationId = managed.DelegationId });
+            var rules = await db.GroupAssetRules.AsNoTracking().Where(r => r.GroupId == id).ToListAsync(ct);
+            db.GroupAssetRules.AddRange(rules.Select(r => new GroupAssetRule { GroupId = copy.Id, AssetId = r.AssetId, Visible = r.Visible, UpdatedAt = now, UpdatedBy = Email }));
+        }
+
         await db.SaveChangesAsync(ct);
         await audit.WriteAsync(new AuditEntry("group.create", Email, Target: copy.Name, Details: $"copia di \"{source.Name}\" (senza tecnici)"), HttpContext, ct);
         Flash = $"Creato \"{copy.Name}\" con gli stessi clienti, layout e permessi, senza tecnici.";
@@ -319,6 +333,12 @@ public sealed class GroupModel(AppDbContext db, AuditService audit) : LauncherPa
             var current = await db.UserGroups.Where(g => g.IsDefault && g.Id != id).ToListAsync(ct);
             if (group.IsDefault)
             {
+                return null;
+            }
+
+            if (await db.Delegations.AnyAsync(d => d.ManagerGroupId == id, ct))
+            {
+                FlashError = "Il gruppo è responsabile di una delega di visibilità: nel predefinito finiscono anche i nuovi utenti, che la erediterebbero.";
                 return null;
             }
 
@@ -353,6 +373,10 @@ public sealed class GroupModel(AppDbContext db, AuditService audit) : LauncherPa
         var moved = await db.PortalUsers.Where(u => u.GroupId == id).ExecuteUpdateAsync(s => s.SetProperty(u => u.GroupId, fallback.Id), ct);
         await db.GroupCompanies.Where(g => g.GroupId == id).ExecuteDeleteAsync(ct);
         await db.GroupLayouts.Where(g => g.GroupId == id).ExecuteDeleteAsync(ct);
+        await db.DelegationGroups.Where(g => g.GroupId == id).ExecuteDeleteAsync(ct);
+        await db.GroupAssetRules.Where(r => r.GroupId == id).ExecuteDeleteAsync(ct);
+        // Senza responsabile la delega resta (nessuno vede di più): decidono gli amministratori.
+        await db.Delegations.Where(d => d.ManagerGroupId == id).ExecuteUpdateAsync(s => s.SetProperty(d => d.ManagerGroupId, (int?)null), ct);
         db.UserGroups.Remove(group);
         await db.SaveChangesAsync(ct);
         await audit.WriteAsync(new AuditEntry("group.delete", Email, Target: group.Name,

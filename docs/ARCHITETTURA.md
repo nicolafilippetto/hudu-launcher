@@ -153,7 +153,9 @@ solo quando il tecnico sceglie la credenziale da compilare, e finisce direttamen
 ### 4.4 Permessi
 
 Gruppi di tecnici nel portale (clienti e layout consentiti o negati, modifica delle connessioni,
-"Apri in Hudu"); gli amministratori non hanno gruppo e vedono tutto. Accesso al portale
+"Apri in Hudu"); gli amministratori non hanno gruppo e vedono tutto. Una delega di visibilità permette a un
+gruppo responsabile di restringere i singoli asset che vedono altri gruppi (`VisibilityService`; il filtro
+resta in `AccessService`). Accesso al portale
 riservato a un gruppo Entra (es. `SG-Launcher-Tecnici`) assegnato all'app enterprise.
 
 ### 4.5 Credenziali personali

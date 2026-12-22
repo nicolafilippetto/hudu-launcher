@@ -681,6 +681,13 @@ public sealed class IndexModel(InventoryService inventory, AppDbContext db, Audi
             return RedirectToPage(new { c = companyId });
         }
 
+        if ((await AccessAsync(ct)).IsDelegated(companyId))
+        {
+            // Il gateway vale per tutti gli asset del cliente, anche per quelli che il gruppo non vede.
+            FlashError = "Il gateway vale per tutto il cliente e il tuo gruppo può non vederne tutti gli asset: chiedi a un amministratore.";
+            return RedirectToPage(new { c = companyId });
+        }
+
         var errors = new List<string>();
         var peerId = noRustDesk ? null : ParseGateway(gateway, errors);
         var companyPeers = (await inventory.GetPeersAsync(ct)).Select(p => p.Id).ToHashSet(StringComparer.Ordinal);

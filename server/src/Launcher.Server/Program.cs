@@ -103,6 +103,7 @@ builder.Services.AddScoped<HuduClient>();
 builder.Services.AddScoped<RustDeskClient>();
 builder.Services.AddScoped<InventoryService>();
 builder.Services.AddScoped<AccessService>();
+builder.Services.AddScoped<VisibilityService>();
 builder.Services.AddScoped<PersonalCredentialService>();
 builder.Services.AddScoped<TicketService>();
 builder.Services.AddScoped<Launcher.Server.Pages.LayoutInfo>();

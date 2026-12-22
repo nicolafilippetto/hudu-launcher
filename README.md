@@ -130,6 +130,9 @@ Ogni connessione, e ogni credenziale consegnata, finisce nel registro accessi de
   i tipi di asset che vede in tutti quei clienti (es. solo switch e firewall). Può avere o no la
   modifica delle connessioni e i collegamenti "Apri in Hudu". Il controllo è nel portale e vale anche per il Launcher. Utenti con
   ricerca, filtri e modifiche multiple; all'approvazione si sceglie il gruppo.
+- **Deleghe di visibilità** (facoltative): un gruppo *responsabile*, senza essere amministratore, sceglie
+  quali singoli asset vedono uno o più gruppi gestiti. Per ogni cliente l'amministratore decide se gli
+  asset sono visibili o nascosti finché il responsabile non sceglie; una pagina riepiloga clienti e gruppi.
 - **Credenziali personali** (facoltative, spente di default): per gli apparati dove ogni tecnico
   entra con il proprio utente (es. "Cliente - Domain Admin"). Il portale conosce solo nome, clienti
   e nome utente; password e segreto OTP si scrivono nel Launcher e restano cifrati sul PC del

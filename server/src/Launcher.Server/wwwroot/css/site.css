@@ -330,6 +330,7 @@ form.inline { display: inline-flex; margin: 0; }
 .company-item.active .company-count { background: var(--primary); color: var(--primary-contrast); }
 
 .content { padding: 22px 28px 60px; min-width: 0; }
+.page-wide { max-width: 1200px; margin: 0 auto; padding: 26px 20px 60px; }
 .page-narrow { max-width: 900px; margin: 0 auto; padding: 26px 20px 60px; }
 .launcher-notice { display: flex; align-items: center; gap: 12px; margin-bottom: 18px; }
 .launcher-notice > svg { width: 20px; height: 20px; flex: none; }
@@ -639,6 +640,7 @@ body.has-selection .content { padding-bottom: 96px; }
 .filter-bar input[type="search"] { flex: 1; min-width: 220px; }
 .bulk-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 8px 10px; margin-bottom: 10px; border-radius: var(--radius-sm); background: var(--primary-soft); }
 .bulk-bar .input { width: auto; }
+.visibility-bar { position: sticky; top: 64px; z-index: 5; }
 .table td.pick, .table th.pick { width: 28px; padding-right: 0; }
 .table td.pick input, .table th.pick input { width: 15px; height: 15px; accent-color: var(--primary); }
 
