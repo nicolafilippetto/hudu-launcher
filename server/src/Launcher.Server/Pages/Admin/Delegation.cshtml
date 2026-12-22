@@ -15,7 +15,7 @@
         <a class="btn btn-secondary" href="/visibilita"><svg><use href="#i-eye" /></svg>Riepilogo della visibilità</a>
         <button type="button" class="btn btn-secondary" data-open-dialog="delegation-rename"><svg><use href="#i-pencil" /></svg>Rinomina</button>
         <form method="post" asp-page-handler="Delete" asp-route-id="@delegation.Id" class="inline"
-              data-confirm="Eliminare la delega &quot;@delegation.Name&quot;? Le scelte si perdono e i gruppi gestiti vedranno di nuovo tutti gli asset dei loro clienti.">
+              data-confirm="Eliminare la delega &quot;@delegation.Name&quot;? Le scelte si perdono e i gruppi gestiti non vedranno più i clienti che la delega limita, finché non li riaggiungi dalla pagina di ogni gruppo.">
             <button class="btn btn-danger" type="submit"><svg><use href="#i-trash" /></svg>Elimina</button>
         </form>
     </div>
@@ -80,7 +80,7 @@
                             <td><a href="/Admin/Group/@group.Id">@group.Name</a></td>
                             <td class="row-actions">
                                 <form method="post" asp-page-handler="RemoveGroup" asp-route-id="@delegation.Id" class="inline"
-                                      data-confirm="Togliere &quot;@group.Name&quot;? Le scelte si perdono e il gruppo vedrà di nuovo tutti gli asset dei suoi clienti.">
+                                      data-confirm="Togliere &quot;@group.Name&quot;? Le scelte si perdono e il gruppo non vedrà più i clienti che la delega limita, finché non li riaggiungi dalla sua pagina.">
                                     <input type="hidden" name="groupId" value="@group.Id" />
                                     <button class="btn btn-ghost btn-sm" type="submit"><svg><use href="#i-x" /></svg>Togli</button>
                                 </form>
@@ -97,8 +97,39 @@
     <h2 class="card-title">Clienti <span class="count">@Model.Companies.Count</span></h2>
     <p class="muted small">
         Per ogni cliente scegli cosa vedono i gruppi gestiti <strong>finché il responsabile non decide</strong>, anche per gli asset nuovi.
-        I clienti che non aggiungi restano come oggi. Un gruppo vede un cliente solo se è anche tra i suoi, nella pagina Gruppi.
+        Un gruppo vede un cliente solo se è anche tra i suoi, nella pagina Gruppi. Togliere un cliente da qui lo nasconde ai gruppi gestiti.
     </p>
+    @if (Model.Outside.Count > 0)
+    {
+        <div class="alert alert-warn">
+            <details>
+                <summary><strong>@(Model.Outside.Count == 1 ? "1 cliente fuori dalla delega è visibile per intero" : $"{Model.Outside.Count} clienti fuori dalla delega sono visibili per intero")</strong> ad almeno un gruppo gestito</summary>
+                <p>@string.Join(", ", Model.Outside.Select(c => c.Name))</p>
+            </details>
+            <p class="small">Sono negli elenchi dei gruppi ma non qui, quindi il responsabile non li può limitare. Se non è voluto, nascondili o aggiungili alla delega.</p>
+            <form method="post" asp-page-handler="CloseOutside" asp-route-id="@delegation.Id" class="inline"
+                  data-confirm="Nascondere ai gruppi gestiti tutti i clienti fuori dalla delega (@Model.Outside.Count)?">
+                <button class="btn btn-secondary btn-sm" type="submit"><svg><use href="#i-eye-off" /></svg>Nascondili ai gruppi gestiti</button>
+            </form>
+        </div>
+    }
+    <form method="post" asp-page-handler="NewCompanies" asp-route-id="@delegation.Id" class="new-companies">
+        <input type="hidden" name="enabled" value="@(delegation.NewCompaniesAfterId is null ? "true" : "false")" />
+        <div>
+            <strong>Clienti nuovi di Hudu</strong>
+            <span class="chip @(delegation.NewCompaniesAfterId is null ? "" : "chip-ok")">@(delegation.NewCompaniesAfterId is null ? "non aggiunti" : "aggiunti in automatico")</span>
+            <p class="muted small">
+                Alla sincronizzazione entrano qui e nei gruppi gestiti, con gli asset <strong>nascosti</strong>: il responsabile li trova da valutare.
+                Vale solo per quelli che arrivano da ora in poi: i clienti che hai tolto non rientrano.
+            </p>
+            @if (Model.ManagerWithAllowList is { } manager)
+            {
+                <p class="small"><strong>Attenzione:</strong> il responsabile <a href="/Admin/Group/@manager.Id">@manager.Name</a> ha un elenco di clienti consentiti:
+                    un cliente nuovo potrà gestirlo solo dopo che glielo aggiungi, oppure passando a un elenco di negati.</p>
+            }
+        </div>
+        <button class="btn @(delegation.NewCompaniesAfterId is null ? "btn-primary" : "btn-secondary")" type="submit">@(delegation.NewCompaniesAfterId is null ? "Attiva" : "Disattiva")</button>
+    </form>
     <form method="post" asp-page-handler="AddCompanies" asp-route-id="@delegation.Id" class="stack pick-form">
         <label class="field">
             <span>Aggiungi clienti</span>
@@ -126,7 +157,7 @@
 
     @if (Model.Companies.Count == 0)
     {
-        <div class="empty-box muted">Nessuno. I gruppi gestiti vedono tutti gli asset dei loro clienti.</div>
+        <div class="empty-box muted">Nessuno. La delega non limita ancora alcun cliente.</div>
     }
     else
     {
@@ -158,7 +189,7 @@
                             </td>
                             <td class="row-actions">
                                 <form method="post" asp-page-handler="RemoveCompany" asp-route-id="@delegation.Id" class="inline"
-                                      data-confirm="Togliere &quot;@company.Name&quot;? Le scelte si perdono e i gruppi gestiti che hanno il cliente ne vedranno di nuovo tutti gli asset.">
+                                      data-confirm="Togliere &quot;@company.Name&quot;? Le scelte si perdono e i gruppi gestiti non lo vedranno più: il responsabile non potrà mostrarlo.">
                                     <input type="hidden" name="companyId" value="@company.Id" />
                                     <button class="btn btn-ghost btn-sm" type="submit"><svg><use href="#i-x" /></svg>Togli</button>
                                 </form>

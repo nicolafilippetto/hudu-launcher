@@ -1,0 +1,76 @@
+@model IReadOnlyList<VisibilityOverview>
+<div class="page-head">
+    <div>
+        <h1>Visibilità</h1>
+        <p class="muted">Scegli un cliente dall'elenco a sinistra per decidere quali asset vedono i gruppi che gestisci.</p>
+    </div>
+</div>
+
+@if (Model.Count == 0)
+{
+    <div class="empty"><svg class="empty-icon"><use href="#i-eye" /></svg><p>Nessuna delega configurata.</p></div>
+}
+
+@foreach (var item in Model)
+{
+    var companies = item.Companies.Where(c => c.Assets > 0).ToList();
+    // Prima quello che i gruppi vedono davvero, poi il lavoro da fare.
+    var sections = new[]
+    {
+        ("i-eye", "Con asset visibili", companies.Where(c => c.AnyVisible).ToList()),
+        ("i-alert", "Da valutare", companies.Where(c => !c.AnyVisible && c.Undecided > 0).ToList()),
+        ("i-eye-off", "Nascosti", companies.Where(c => !c.AnyVisible && c.Undecided == 0).ToList()),
+    };
+    var without = item.Companies.Count - companies.Count;
+    <div class="visibility-delegation">
+        <h2>@item.Delegation.Name</h2>
+        <p class="muted small">
+            Decide: @(item.ManagerGroup is null ? "solo gli amministratori" : $"gruppo {item.ManagerGroup}") ·
+            Gruppi gestiti: @(item.Groups.Count == 0 ? "nessuno" : string.Join(", ", item.Groups.Select(g => g.Name)))@(without > 0 ? $" · {without} clienti senza asset collegabili non sono elencati" : "")
+        </p>
+    </div>
+    @if (item.Groups.Count == 0 || companies.Count == 0)
+    {
+        <div class="empty"><p>@(item.Groups.Count == 0 ? "Nessun gruppo gestito" : "Nessun cliente con asset collegabili") in questa delega.</p></div>
+        continue;
+    }
+    @foreach (var (icon, title, rows) in sections.Where(s => s.Item3.Count > 0))
+    {
+        <section class="section">
+            <h2 class="section-title"><svg><use href="#@icon" /></svg>@title <span class="count">@rows.Count</span></h2>
+            <div class="asset-list">
+                @foreach (var row in rows)
+                {
+                    <a class="asset visibility-company" href="/visibilita/@item.Delegation.Id/@row.Company.Id">
+                        <div class="asset-icon"><svg><use href="#i-building" /></svg></div>
+                        <div class="asset-main">
+                            <div class="asset-title"><span class="asset-name">@row.Company.Name</span></div>
+                            <div class="asset-meta">
+                                <span>@row.Assets asset</span>
+                                <span>@(row.HiddenByDefault ? "nascosti finché non li scegli" : "visibili finché non li nascondi")</span>
+                            </div>
+                        </div>
+                        <div class="visibility-groups">
+                            @for (var i = 0; i < item.Groups.Count; i++)
+                            {
+                                var count = row.Counts[i];
+                                @if (count.InLists)
+                                {
+                                    <span class="chip @(count.Visible > 0 ? "chip-ok" : "")" title="@count.Visible visibili su @count.Total">@item.Groups[i].Name @count.Visible/@count.Total</span>
+                                }
+                                else
+                                {
+                                    <span class="chip" title="Il cliente non è tra quelli del gruppo: lo aggiunge un amministratore">@item.Groups[i].Name: escluso</span>
+                                }
+                            }
+                            @if (row.Undecided > 0)
+                            {
+                                <span class="chip chip-warn">@row.Undecided da valutare</span>
+                            }
+                        </div>
+                    </a>
+                }
+            </div>
+        </section>
+    }
+}

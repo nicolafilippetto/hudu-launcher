@@ -1,91 +1,55 @@
-@page "/visibilita"
+@page "/visibilita/{delegationId:int?}/{companyId:int?}"
 @model VisibilityModel
 @{
-    ViewData["Title"] = "Visibilità";
+    ViewData["Title"] = Model.Item is null ? "Visibilità" : Model.Item.Company.Name + " · Visibilità";
 }
-<div class="page-wide">
-    <div class="page-head">
-        <div>
-            <h1>Visibilità</h1>
-            <p class="muted">
-                Quali asset vedono i gruppi che gestisci, cliente per cliente. Apri un cliente per scegliere i singoli asset.
-                Qui compaiono solo i clienti e gli asset che vedi anche tu.
-            </p>
+<div class="shell">
+    <aside class="sidebar" data-sidebar>
+        <div class="sidebar-section">
+            <a class="nav-item @(Model.Item is null ? "active" : "")" href="/visibilita"><svg><use href="#i-eye" /></svg>Riepilogo</a>
+            @if (User.IsAdmin())
+            {
+                <a class="nav-item" href="/Admin/Delegations"><svg><use href="#i-settings" /></svg>Configura le deleghe</a>
+            }
+            <a class="nav-item" href="/"><svg><use href="#i-plug" /></svg>Torna alle connessioni</a>
         </div>
-        @if (User.IsAdmin())
-        {
-            <div class="actions"><a class="btn btn-secondary" href="/Admin/Delegations"><svg><use href="#i-settings" /></svg>Configura le deleghe</a></div>
-        }
-    </div>
-
-    <partial name="_Flash" />
-
-    @if (Model.Delegations.Count == 0)
-    {
-        <div class="empty-box muted">Nessuna delega configurata.</div>
-    }
-
-    @foreach (var item in Model.Delegations)
-    {
-        var tableId = "visibility-" + item.Delegation.Id;
-        <section class="card">
-            <h2 class="card-title">@item.Delegation.Name</h2>
-            <p class="muted small">
-                Responsabili: @(item.ManagerGroup is null ? "solo gli amministratori" : $"gruppo {item.ManagerGroup}")
-            </p>
-            @if (item.Companies.Count == 0 || item.Groups.Count == 0)
-            {
-                <div class="empty-box muted">@(item.Groups.Count == 0 ? "Nessun gruppo gestito" : "Nessun cliente") in questa delega: li aggiunge un amministratore.</div>
-            }
-            else
-            {
-                <div class="filter-bar">
-                    <input class="input" type="search" placeholder="Cerca un cliente…" data-filter-rows="@tableId" aria-label="Filtra i clienti" />
-                </div>
-                <div class="table-wrap">
-                    <table class="table" id="@tableId">
-                        <thead>
-                            <tr>
-                                <th>Cliente</th>
-                                <th>Predefinito</th>
-                                @foreach (var group in item.Groups)
-                                {
-                                    <th>@group.Name</th>
-                                }
-                                <th></th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            @foreach (var row in item.Companies)
+        <div class="sidebar-section sidebar-grow">
+            <div class="sidebar-title">Clienti <span class="count">@Model.Delegations.Sum(d => d.Companies.Count(c => c.Assets > 0))</span></div>
+            <input type="search" class="input input-sm" placeholder="Filtra clienti…" data-company-filter aria-label="Filtra clienti" />
+            <nav class="company-list" data-company-list>
+                @foreach (var delegation in Model.Delegations)
+                {
+                    @if (Model.Delegations.Count > 1)
+                    {
+                        <div class="sidebar-title">@delegation.Delegation.Name</div>
+                    }
+                    @foreach (var row in delegation.Companies.Where(c => c.Assets > 0))
+                    {
+                        var active = Model.Item is { } open && open.Delegation.Id == delegation.Delegation.Id && open.Company.Id == row.Company.Id;
+                        <a class="company-item @(active ? "active" : "")" href="/visibilita/@delegation.Delegation.Id/@row.Company.Id"
+                           data-name="@row.Company.Name.ToLowerInvariant() @(row.Company.Nickname?.ToLowerInvariant())">
+                            <span class="company-name">@row.Company.Name</span>
+                            @if (row.AnyVisible)
                             {
-                                var url = $"/visibilita/{item.Delegation.Id}/{row.Company.Id}";
-                                <tr>
-                                    <td><a href="@url"><strong>@row.Company.Name</strong></a></td>
-                                    <td><span class="chip @(row.HiddenByDefault ? "" : "chip-ok")" title="@(row.HiddenByDefault ? "Gli asset, anche nuovi, sono nascosti finché non li scegli" : "Gli asset, anche nuovi, sono visibili finché non li nascondi")">@(row.HiddenByDefault ? "nascosti" : "visibili")</span></td>
-                                    @foreach (var count in row.Counts)
-                                    {
-                                        <td>
-                                            @if (!count.InLists)
-                                            {
-                                                <span class="muted small" title="Il cliente non è tra quelli del gruppo: lo aggiunge un amministratore">cliente escluso dal gruppo</span>
-                                            }
-                                            else
-                                            {
-                                                <span class="chip @(count.Visible == 0 ? "" : "chip-ok")">@count.Visible di @count.Total</span>
-                                                @if (count.Undecided > 0)
-                                                {
-                                                    <span class="chip chip-warn" title="Asset nascosti su cui nessuno ha ancora scelto">@count.Undecided da valutare</span>
-                                                }
-                                            }
-                                        </td>
-                                    }
-                                    <td class="row-actions"><a class="btn btn-ghost btn-sm" href="@url">Scegli</a></td>
-                                </tr>
+                                <svg class="company-visible" role="img" aria-label="Qualche asset è visibile"><title>Qualche asset è visibile ai gruppi</title><use href="#i-eye" /></svg>
                             }
-                        </tbody>
-                    </table>
-                </div>
-            }
-        </section>
-    }
+                            <span class="company-count @(row.Undecided > 0 ? "is-todo" : "")" title="@(row.Undecided > 0 ? $"{row.Undecided} da valutare su {row.Assets} asset" : $"{row.Assets} asset")">@row.Assets</span>
+                        </a>
+                    }
+                }
+            </nav>
+        </div>
+    </aside>
+
+    <main class="content" data-visibility>
+        <partial name="_Flash" />
+        @if (Model.Item is not null)
+        {
+            <partial name="_VisibilityCompany" model="Model.Item" />
+        }
+        else
+        {
+            <partial name="_VisibilityOverview" model="Model.Delegations" />
+        }
+    </main>
 </div>

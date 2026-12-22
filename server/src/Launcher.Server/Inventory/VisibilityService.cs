@@ -10,7 +10,12 @@ namespace Launcher.Server.Inventory;
 public sealed record VisibilityCount(bool InLists, int Visible, int Total, int Undecided);
 
 /// <summary>Cliente della delega nel riepilogo, con un conteggio per ogni gruppo gestito (stesso ordine).</summary>
-public sealed record VisibilityCompanyRow(CachedCompany Company, bool HiddenByDefault, IReadOnlyList<VisibilityCount> Counts);
+/// <param name="Assets">Asset collegabili del cliente che vede chi guarda.</param>
+public sealed record VisibilityCompanyRow(CachedCompany Company, bool HiddenByDefault, int Assets, IReadOnlyList<VisibilityCount> Counts)
+{
+    public bool AnyVisible => Counts.Any(c => c.Visible > 0);
+    public int Undecided => Counts.Count == 0 ? 0 : Counts.Max(c => c.Undecided);
+}
 
 /// <summary>Una delega con i suoi gruppi e clienti, come la vede il responsabile.</summary>
 public sealed record VisibilityOverview(VisibilityDelegation Delegation, string? ManagerGroup, IReadOnlyList<UserGroup> Groups, IReadOnlyList<VisibilityCompanyRow> Companies);
@@ -74,7 +79,7 @@ public sealed class VisibilityService(AppDbContext db, AccessService access)
                         reachable.Count,
                         delegated[company.Id].HiddenByDefault ? reachable.Count(x => !a.Limits.IsChosen(x.Id)) : 0);
                 }).ToList();
-                return new VisibilityCompanyRow(company, delegated[company.Id].HiddenByDefault, counts);
+                return new VisibilityCompanyRow(company, delegated[company.Id].HiddenByDefault, assets[company.Id].Count(), counts);
             }).ToList();
             result.Add(new VisibilityOverview(delegation, delegation.ManagerGroupId is { } m ? names.GetValueOrDefault(m) : null, groups, rows));
         }
@@ -112,10 +117,11 @@ public sealed class VisibilityService(AppDbContext db, AccessService access)
     /// <summary>
     /// Applica la scelta agli asset e ai gruppi indicati, ignorando quelli che non compaiono in
     /// <paramref name="view"/>: è già limitata a ciò che il responsabile vede e gestisce.
+    /// Con <paramref name="onlyUndecided"/> si toccano solo gli asset su cui nessuno ha ancora scelto.
     /// Restituisce, per ogni gruppo toccato, i nomi degli asset cambiati.
     /// </summary>
     public async Task<IReadOnlyList<(UserGroup Group, IReadOnlyList<string> Assets)>> ApplyAsync(
-        VisibilityCompanyView view, IReadOnlySet<int> groupIds, IReadOnlySet<int> assetIds, VisibilityChoice choice, string email, CancellationToken ct)
+        VisibilityCompanyView view, IReadOnlySet<int> groupIds, IReadOnlySet<int> assetIds, VisibilityChoice choice, bool onlyUndecided, string email, CancellationToken ct)
     {
         var changed = new List<(UserGroup, IReadOnlyList<string>)>();
         var now = DateTimeOffset.UtcNow;
@@ -128,7 +134,7 @@ public sealed class VisibilityService(AppDbContext db, AccessService access)
             }
 
             var column = i;
-            var targets = view.Assets.Where(a => assetIds.Contains(a.Asset.Id) && a.Cells[column].InLists).Select(a => a.Asset).ToList();
+            var targets = view.Assets.Where(a => assetIds.Contains(a.Asset.Id) && a.Cells[column].InLists && !(onlyUndecided && a.Cells[column].Chosen)).Select(a => a.Asset).ToList();
             var ids = targets.Select(a => a.Id).ToList();
             var rules = await db.GroupAssetRules.Where(r => r.GroupId == group.Id && ids.Contains(r.AssetId)).ToDictionaryAsync(r => r.AssetId, ct);
             var names = new List<string>();

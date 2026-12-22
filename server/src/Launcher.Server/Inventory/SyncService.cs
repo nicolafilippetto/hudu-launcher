@@ -175,8 +175,15 @@ public sealed class SyncService(
                 db.Peers.AddRange(peers.DistinctBy(p => p.Id));
             }
 
+            // Nella stessa transazione: un cliente nuovo non è mai visibile prima di essere nascosto dalla delega.
+            var delegated = await DelegationLists.AddNewCompaniesAsync(db, db.Companies.Local.ToList(), ct);
             await db.SaveChangesAsync(ct);
             await tx.CommitAsync(ct);
+            foreach (var (delegation, names) in delegated)
+            {
+                await audit.WriteAsync(new AuditEntry("delegation.update", requestedBy, Target: delegation,
+                    Details: "clienti nuovi da Hudu (asset nascosti): " + string.Join(", ", names)), cancellationToken: ct);
+            }
 
             var peerCount = peers?.Count ?? await db.Peers.CountAsync(ct);
             var message = $"{companies.Count} clienti, {assets.Count(a => a.IsConnectable)} asset, {passwords.Count} credenziali, "

@@ -38,7 +38,14 @@ stessi server, in **Amministrazione → Deleghe di visibilità**:
    layout e permessi: il responsabile sceglie solo tra ciò che vede il suo gruppo;
 2. creare la delega e indicare il gruppo responsabile e i gruppi gestiti;
 3. aggiungere i clienti, con gli asset **nascosti** o **visibili** di default. Vale anche per gli asset
-   nuovi: con "nascosti" il riepilogo segnala quelli ancora da valutare.
+   nuovi: con "nascosti" il riepilogo segnala quelli ancora da valutare;
+4. se serve, attivare **Clienti nuovi di Hudu**: quelli che arrivano da quel momento entrano da soli nella
+   delega e nei gruppi gestiti, con gli asset nascosti. I clienti già presenti restano come sono, e quelli
+   tolti non rientrano. Anche il gruppo responsabile deve vederli per sceglierne gli asset: se usa l'elenco dei consentiti, i
+   clienti nuovi vanno aggiunti anche lì, oppure conviene usare quello dei negati.
+
+Togliere un cliente dalla delega lo **nasconde** ai gruppi gestiti. La pagina avvisa se un gruppo gestito
+vede per intero un cliente rimasto fuori dalla delega, e permette di nasconderlo.
 
 I responsabili trovano la pagina **Visibilità** nella barra in alto e il collegamento in ogni cliente.
 Un gruppo è gestito da una sola delega, così non ci sono regole da sommare; un gruppo responsabile può
