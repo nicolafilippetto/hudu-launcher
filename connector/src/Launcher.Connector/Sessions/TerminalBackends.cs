@@ -102,6 +102,7 @@ public sealed class SshBackend(ConnectionInfo info, SessionEndpoint endpoint, Kn
 {
     private SshConnection? _connection;
     private ShellStream? _shell;
+    private readonly TerminalWindowSize _size = new(80, 24);
 
     public event Action<byte[]>? DataReceived;
 
@@ -114,16 +115,25 @@ public sealed class SshBackend(ConnectionInfo info, SessionEndpoint endpoint, Kn
 
     public async Task ConnectAsync(int columns, int rows, CancellationToken ct)
     {
+        _size.Request(columns, rows);
         _connection = shared?.TryShare() ?? await OpenAsync(ct);
         _connection.Client.ErrorOccurred += OnError;
 
+        // La dimensione di adesso, non quella di quando è iniziata la connessione: nel frattempo la
+        // finestra può essere cambiata (password, chiave host, scheda che compare).
+        var size = _size.Current;
         try
         {
-            _shell = _connection.Client.CreateShellStream("xterm-256color", (uint)columns, (uint)rows, 0, 0, 16 * 1024);
+            _shell = _connection.Client.CreateShellStream("xterm-256color", (uint)size.Columns, (uint)size.Rows, 0, 0, 16 * 1024);
         }
         catch (SshException ex)
         {
             throw new InvalidOperationException("Il server SSH non ha aperto il terminale: " + ex.Message);
+        }
+
+        if (_size.Opened(size) is { } changed)
+        {
+            _shell.ChangeWindowSize((uint)changed.Columns, (uint)changed.Rows, 0, 0);
         }
 
         _shell.DataReceived += (_, e) => DataReceived?.Invoke(e.Data);
@@ -233,7 +243,13 @@ public sealed class SshBackend(ConnectionInfo info, SessionEndpoint endpoint, Kn
         }
     }
 
-    public void Resize(int columns, int rows) => _shell?.ChangeWindowSize((uint)columns, (uint)rows, 0, 0);
+    public void Resize(int columns, int rows)
+    {
+        if (_size.Request(columns, rows) is { } size && _shell is { } shell)
+        {
+            shell.ChangeWindowSize((uint)size.Columns, (uint)size.Rows, 0, 0);
+        }
+    }
 
     public void Dispose()
     {
@@ -266,6 +282,8 @@ public sealed partial class TelnetBackend(ConnectionInfo info, SessionEndpoint e
 
     public async Task ConnectAsync(int columns, int rows, CancellationToken ct)
     {
+        // Prima di aspettare la connessione: un Resize che arriva nel frattempo deve vincere.
+        _filter.WindowSize = (columns, rows);
         _client = new TcpClient { NoDelay = true };
         try
         {
@@ -277,7 +295,6 @@ public sealed partial class TelnetBackend(ConnectionInfo info, SessionEndpoint e
         }
 
         _stream = _client.GetStream();
-        _filter.WindowSize = (columns, rows);
         _cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         _ = ReadLoopAsync(_cts.Token);
     }

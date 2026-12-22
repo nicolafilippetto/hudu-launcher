@@ -144,7 +144,15 @@
         return lines.join("\n") + "\n";
     }
 
-    window.addEventListener("resize", function () { fit.fit(); });
+    // La larghezza in colonne deve essere sempre quella vera: se il server ne crede un'altra, bash ridisegna
+    // le righe lunghe (frecce, Canc) nel punto sbagliato. Si ricalcola anche quando cambia lo spazio del
+    // terminale senza che cambi la finestra (barra che compare, scheda mostrata dopo).
+    function refit() { fit.fit(); }
+    window.addEventListener("resize", refit);
+    if (window.ResizeObserver) {
+        new ResizeObserver(refit).observe(document.getElementById("terminal"));
+    }
+
     term.focus();
     send({ type: "ready", cols: term.cols, rows: term.rows });
 })();
