@@ -31,6 +31,20 @@ dall'email; bloccarli o rimuoverli toglie l'accesso al portale e al Launcher ent
 un errore di configurazione in Entra (ad esempio l'assegnazione obbligatoria dimenticata) non apre
 il portale a tutto il tenant.
 
+**Scegliere i singoli asset (facoltativo).** Quando più gruppi condividono gli stessi clienti ma non gli
+stessi server, in **Amministrazione → Deleghe di visibilità**:
+
+1. creare i gruppi come sempre, compreso quello dei responsabili (es. *Resp. area*), con i loro clienti,
+   layout e permessi: il responsabile sceglie solo tra ciò che vede il suo gruppo;
+2. creare la delega e indicare il gruppo responsabile e i gruppi gestiti;
+3. aggiungere i clienti, con gli asset **nascosti** o **visibili** di default. Vale anche per gli asset
+   nuovi: con "nascosti" il riepilogo segnala quelli ancora da valutare.
+
+I responsabili trovano la pagina **Visibilità** nella barra in alto e il collegamento in ogni cliente.
+Un gruppo è gestito da una sola delega, così non ci sono regole da sommare; un gruppo responsabile può
+averne più di una. Il gruppo predefinito non può essere responsabile. Per i gruppi gestiti conviene
+togliere *Modificare le connessioni*: le modifiche a un asset valgono per tutti i gruppi.
+
 ---
 
 ## 2. Chiavi API

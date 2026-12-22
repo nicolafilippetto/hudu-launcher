@@ -47,6 +47,18 @@ server (se la licenza lo consente), rotazione periodica, alert sugli accessi API
   biglietto già emesso. Per i gruppi ristretti (es. consulenti esterni) conviene l'elenco dei
   consentiti: un cliente nuovo resta invisibile finché non lo si aggiunge. Ogni modifica a gruppi e
   appartenenze è nel registro (`group.*`, `user.group`).
+- **Deleghe di visibilità**: i membri di un gruppo responsabile, senza essere amministratori, scelgono
+  quali asset vedono i gruppi gestiti. La delega **può solo restringere**: clienti e layout del gruppo
+  valgono sempre. Il responsabile agisce solo su clienti e asset che vede lui e solo sui gruppi della sua
+  delega; non cambia membri, permessi o configurazione. Un gruppo gestito non può essere responsabile, e
+  nemmeno il gruppo predefinito, dove finiscono i nuovi utenti. Il filtro è lo stesso dei gruppi
+  (`AccessService`): un asset escluso risponde come inesistente ovunque, anche al riscatto di un biglietto
+  già emesso; un cliente nascosto senza asset scelti non mostra nemmeno il nome. Il gateway del cliente non
+  si modifica da un gruppo gestito. Eliminare una delega, o toglierne un gruppo o un cliente, **riapre** la
+  visibilità data dagli elenchi (il portale chiede conferma); eliminare il gruppo responsabile no. Tutto è
+  nel registro (`delegation.*`, `visibility.update`). Limiti: le connessioni già preparate nella cache
+  offline di un Launcher restano fino alla scadenza, e la delega **non isola la rete**: con una credenziale
+  valida su più server, da un asset visibile si possono raggiungere gli altri. Usare credenziali dedicate.
 - **Credenziali personali** (spente di default, Impostazioni → Credenziali personali): il tecnico
   scrive utente, password e segreto OTP nel Launcher, mai nel portale. Il file locale è cifrato con
   AES-256-GCM; i dati autenticati comprendono l'identificativo della cassaforte dell'utente, quindi
@@ -263,7 +275,7 @@ server (se la licenza lo consente), rotazione periodica, alert sugli accessi API
 | SAST multi-linguaggio e segreti | Semgrep 1.182 (regole C#, JavaScript, OWASP Top 10, segreti, Dockerfile, GitHub Actions) | 6 segnalazioni: 4 corrette (attesa sugli aggiornamenti Dependabot), 2 falsi positivi motivati nel codice → **0 aperte** |
 | Dipendenze | `dotnet list package --vulnerable` + Dependabot | Nessuna libreria vulnerabile |
 | DAST | OWASP ZAP 2.16.1, scansione attiva **con sessione da amministratore**, in modalità produzione | 1 difetto reale: il pulsante Esci non inviava il token antiforgery (logout in errore, nessun rischio CSRF perché la richiesta veniva rifiutata) → **corretto e coperto da test**. Altri avvisi analizzati: falsi positivi ("XSLT" dal testo "Microsoft 365") o comportamenti voluti (IP dei clienti mostrati ai tecnici autenticati) |
-| Test automatici | 178 test server, 174 Launcher | Includono: credenziali personali (spente di default e bloccate se spente, ciclo portale → Launcher → portale, eliminazione e pulizia dagli asset, nessun nome di clienti fuori dal gruppo, file cifrato rifiutato con chiave o utente diversi o se modificato), visibilità dei clienti per gruppo (consentiti e negati, anche al riscatto e offline) e permessi di modifica, biglietti rubati/scaduti/riusati, token di altro tenant o senza scope, utenti in attesa o bloccati, asserzione del certificato, solo lettura verso Hudu, antiforgery, ruoli, autorizzazioni dell'accesso web (scadute, di altro utente, credenziali non proposte), versione minima del Launcher, firme del feed degli aggiornamenti (ECDSA e ML-DSA, anche con la seconda tolta), nomi di file non ammessi nel download |
+| Test automatici | 224 test server, 174 Launcher | Includono: credenziali personali (spente di default e bloccate se spente, ciclo portale → Launcher → portale, eliminazione e pulizia dagli asset, nessun nome di clienti fuori dal gruppo, file cifrato rifiutato con chiave o utente diversi o se modificato), visibilità dei clienti per gruppo (consentiti e negati, anche al riscatto e offline) e permessi di modifica, deleghe di visibilità (asset forzati per ID, responsabile fuori dal proprio perimetro, biglietto già emesso), biglietti rubati/scaduti/riusati, token di altro tenant o senza scope, utenti in attesa o bloccati, asserzione del certificato, solo lettura verso Hudu, antiforgery, ruoli, autorizzazioni dell'accesso web (scadute, di altro utente, credenziali non proposte), versione minima del Launcher, firme del feed degli aggiornamenti (ECDSA e ML-DSA, anche con la seconda tolta), nomi di file non ammessi nel download |
 
 In CI (GitHub Actions) girano a ogni modifica, e ogni settimana anche senza modifiche:
 

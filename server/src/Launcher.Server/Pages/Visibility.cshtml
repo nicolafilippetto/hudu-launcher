@@ -1,0 +1,91 @@
+@page "/visibilita"
+@model VisibilityModel
+@{
+    ViewData["Title"] = "Visibilità";
+}
+<div class="page-wide">
+    <div class="page-head">
+        <div>
+            <h1>Visibilità</h1>
+            <p class="muted">
+                Quali asset vedono i gruppi che gestisci, cliente per cliente. Apri un cliente per scegliere i singoli asset.
+                Qui compaiono solo i clienti e gli asset che vedi anche tu.
+            </p>
+        </div>
+        @if (User.IsAdmin())
+        {
+            <div class="actions"><a class="btn btn-secondary" href="/Admin/Delegations"><svg><use href="#i-settings" /></svg>Configura le deleghe</a></div>
+        }
+    </div>
+
+    <partial name="_Flash" />
+
+    @if (Model.Delegations.Count == 0)
+    {
+        <div class="empty-box muted">Nessuna delega configurata.</div>
+    }
+
+    @foreach (var item in Model.Delegations)
+    {
+        var tableId = "visibility-" + item.Delegation.Id;
+        <section class="card">
+            <h2 class="card-title">@item.Delegation.Name</h2>
+            <p class="muted small">
+                Responsabili: @(item.ManagerGroup is null ? "solo gli amministratori" : $"gruppo {item.ManagerGroup}")
+            </p>
+            @if (item.Companies.Count == 0 || item.Groups.Count == 0)
+            {
+                <div class="empty-box muted">@(item.Groups.Count == 0 ? "Nessun gruppo gestito" : "Nessun cliente") in questa delega: li aggiunge un amministratore.</div>
+            }
+            else
+            {
+                <div class="filter-bar">
+                    <input class="input" type="search" placeholder="Cerca un cliente…" data-filter-rows="@tableId" aria-label="Filtra i clienti" />
+                </div>
+                <div class="table-wrap">
+                    <table class="table" id="@tableId">
+                        <thead>
+                            <tr>
+                                <th>Cliente</th>
+                                <th>Predefinito</th>
+                                @foreach (var group in item.Groups)
+                                {
+                                    <th>@group.Name</th>
+                                }
+                                <th></th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var row in item.Companies)
+                            {
+                                var url = $"/visibilita/{item.Delegation.Id}/{row.Company.Id}";
+                                <tr>
+                                    <td><a href="@url"><strong>@row.Company.Name</strong></a></td>
+                                    <td><span class="chip @(row.HiddenByDefault ? "" : "chip-ok")" title="@(row.HiddenByDefault ? "Gli asset, anche nuovi, sono nascosti finché non li scegli" : "Gli asset, anche nuovi, sono visibili finché non li nascondi")">@(row.HiddenByDefault ? "nascosti" : "visibili")</span></td>
+                                    @foreach (var count in row.Counts)
+                                    {
+                                        <td>
+                                            @if (!count.InLists)
+                                            {
+                                                <span class="muted small" title="Il cliente non è tra quelli del gruppo: lo aggiunge un amministratore">cliente escluso dal gruppo</span>
+                                            }
+                                            else
+                                            {
+                                                <span class="chip @(count.Visible == 0 ? "" : "chip-ok")">@count.Visible di @count.Total</span>
+                                                @if (count.Undecided > 0)
+                                                {
+                                                    <span class="chip chip-warn" title="Asset nascosti su cui nessuno ha ancora scelto">@count.Undecided da valutare</span>
+                                                }
+                                            }
+                                        </td>
+                                    }
+                                    <td class="row-actions"><a class="btn btn-ghost btn-sm" href="@url">Scegli</a></td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </section>
+    }
+</div>

@@ -14,7 +14,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261222133305_CompanyFlags";
+    public override string LastMigrationId => "20261222195901_VisibilityDelegations";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -401,6 +401,37 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("CompanySettings");
             });
 
+        modelBuilder.Entity("Launcher.Server.Data.DelegationCompany", b =>
+            {
+                b.Property<int>("DelegationId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<int>("CompanyId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<bool>("HiddenByDefault")
+                    .HasColumnType("INTEGER");
+
+                b.HasKey("DelegationId", "CompanyId");
+
+                b.ToTable("DelegationCompanies");
+            });
+
+        modelBuilder.Entity("Launcher.Server.Data.DelegationGroup", b =>
+            {
+                b.Property<int>("GroupId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<int>("DelegationId")
+                    .HasColumnType("INTEGER");
+
+                b.HasKey("GroupId");
+
+                b.HasIndex("DelegationId");
+
+                b.ToTable("DelegationGroups");
+            });
+
         modelBuilder.Entity("Launcher.Server.Data.ExtraConnection", b =>
             {
                 b.Property<int>("Id")
@@ -481,6 +512,28 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.HasKey("UserEmail", "AssetId");
 
                 b.ToTable("Favorites");
+            });
+
+        modelBuilder.Entity("Launcher.Server.Data.GroupAssetRule", b =>
+            {
+                b.Property<int>("GroupId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<int>("AssetId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("UpdatedAt")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("UpdatedBy")
+                    .HasColumnType("TEXT");
+
+                b.Property<bool>("Visible")
+                    .HasColumnType("INTEGER");
+
+                b.HasKey("GroupId", "AssetId");
+
+                b.ToTable("GroupAssetRules");
             });
 
         modelBuilder.Entity("Launcher.Server.Data.GroupCompany", b =>
@@ -870,6 +923,39 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .IsUnique();
 
                 b.ToTable("UserGroups");
+            });
+
+        modelBuilder.Entity("Launcher.Server.Data.VisibilityDelegation", b =>
+            {
+                b.Property<int>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("CreatedAt")
+                    .HasColumnType("INTEGER");
+
+                b.Property<int?>("ManagerGroupId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("Name")
+                    .IsRequired()
+                    .HasMaxLength(100)
+                    .HasColumnType("TEXT");
+
+                b.Property<long>("UpdatedAt")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("UpdatedBy")
+                    .HasColumnType("TEXT");
+
+                b.HasKey("Id");
+
+                b.HasIndex("ManagerGroupId");
+
+                b.HasIndex("Name")
+                    .IsUnique();
+
+                b.ToTable("Delegations");
             });
 
         modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRole", b =>

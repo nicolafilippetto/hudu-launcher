@@ -1,0 +1,103 @@
+@page "/visibilita/{delegationId:int}/{companyId:int}"
+@model VisibilityCompanyModel
+@{
+    var item = Model.Item;
+    ViewData["Title"] = item.Company.Name + " · Visibilità";
+}
+<div class="page-wide">
+    <nav class="crumbs small muted"><a href="/visibilita">Visibilità</a> / @item.Delegation.Name / @item.Company.Name</nav>
+    <div class="page-head">
+        <div>
+            <h1>@item.Company.Name</h1>
+            <p class="muted">
+                @if (item.HiddenByDefault)
+                {
+                    <text>Gli asset di questo cliente, anche nuovi, sono <strong>nascosti</strong> ai gruppi finché non li mostri.</text>
+                }
+                else
+                {
+                    <text>Gli asset di questo cliente, anche nuovi, sono <strong>visibili</strong> ai gruppi finché non li nascondi.</text>
+                }
+                Clic sullo stato per cambiarlo, oppure spunta più asset e usa la barra.
+            </p>
+        </div>
+        <div class="actions"><a class="btn btn-secondary" href="/?c=@item.Company.Id">Apri le connessioni</a></div>
+    </div>
+
+    <partial name="_Flash" />
+
+    @if (item.Assets.Count == 0 || item.Groups.Count == 0)
+    {
+        <div class="empty-box muted">@(item.Groups.Count == 0 ? "Nessun gruppo gestito in questa delega." : "Nessun asset collegabile per questo cliente.")</div>
+        return;
+    }
+
+    <div class="filter-bar">
+        <input class="input" type="search" placeholder="Cerca un asset…" data-filter-rows="visibility-assets" aria-label="Filtra gli asset" />
+    </div>
+    <form method="post">
+        <div class="bulk-bar visibility-bar">
+            <span class="small">Asset spuntati, per:</span>
+            @foreach (var group in item.Groups)
+            {
+                <label class="check"><input type="checkbox" name="groupIds" value="@group.Id" checked /><span>@group.Name</span></label>
+            }
+            <button class="btn btn-primary btn-sm" type="submit" name="choice" value="show"><svg><use href="#i-eye" /></svg>Mostra</button>
+            <button class="btn btn-secondary btn-sm" type="submit" name="choice" value="hide"><svg><use href="#i-eye-off" /></svg>Nascondi</button>
+            <button class="btn btn-ghost btn-sm" type="submit" name="choice" value="default" title="Toglie la scelta: torna a valere il predefinito del cliente">Predefinito</button>
+        </div>
+        <div class="table-wrap">
+            <table class="table table-compact" id="visibility-assets">
+                <thead>
+                    <tr>
+                        <th class="pick"><input type="checkbox" data-pick-rows="visibility-assets" aria-label="Seleziona tutti gli asset elencati" /></th>
+                        <th>Asset</th>
+                        <th>Layout</th>
+                        @foreach (var group in item.Groups)
+                        {
+                            <th>@group.Name</th>
+                        }
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var row in item.Assets)
+                    {
+                        <tr>
+                            <td class="pick"><input type="checkbox" name="assetIds" value="@row.Asset.Id" aria-label="Seleziona @row.Asset.Name" /></td>
+                            <td>
+                                <strong>@row.Asset.Name</strong> <span class="muted small mono">@row.Asset.PrimaryIp</span>
+                                @if (row.HiddenInPortal)
+                                {
+                                    <span class="chip" title="Nascosto per tutti dalle opzioni della connessione">nascosto nel portale</span>
+                                }
+                            </td>
+                            <td class="muted">@row.Asset.LayoutName</td>
+                            @for (var i = 0; i < item.Groups.Count; i++)
+                            {
+                                var cell = row.Cells[i];
+                                var group = item.Groups[i];
+                                <td>
+                                    @if (!cell.InLists)
+                                    {
+                                        <span class="muted small" title="Il cliente o il layout non è tra quelli del gruppo: lo aggiunge un amministratore">escluso dal gruppo</span>
+                                    }
+                                    else
+                                    {
+                                        <button class="btn btn-ghost btn-sm" type="submit" name="toggle" value="@group.Id:@row.Asset.Id:@(cell.Visible ? "hide" : "show")"
+                                                title="@(cell.Visible ? "Nascondi" : "Mostra") a @group.Name" aria-label="@row.Asset.Name, @group.Name: @(cell.Visible ? "visibile, nascondi" : "nascosto, mostra")">
+                                            <span class="chip @(cell.Visible ? "chip-ok" : "")"><svg><use href="#@(cell.Visible ? "i-eye" : "i-eye-off")" /></svg>@(cell.Visible ? "visibile" : "nascosto")</span>
+                                        </button>
+                                        @if (!cell.Chosen)
+                                        {
+                                            <span class="muted small">predefinito</span>
+                                        }
+                                    }
+                                </td>
+                            }
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </form>
+</div>

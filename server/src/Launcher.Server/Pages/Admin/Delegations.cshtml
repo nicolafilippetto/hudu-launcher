@@ -1,0 +1,51 @@
+@page
+@model Launcher.Server.Pages.Admin.DelegationsModel
+@{
+    ViewData["Title"] = "Deleghe di visibilità";
+    ViewData["AdminSection"] = "delegations";
+}
+<div class="page-head">
+    <div>
+        <h1>Deleghe di visibilità</h1>
+        <p class="muted">
+            Un <strong>gruppo responsabile</strong> sceglie, per i clienti che indichi, quali singoli asset vedono uno o più
+            <strong>gruppi gestiti</strong>, senza essere amministratore. La delega può solo restringere: clienti, layout e
+            permessi dei gruppi restano quelli della pagina <a href="/Admin/Groups">Gruppi</a>.
+        </p>
+    </div>
+    <div class="actions"><a class="btn btn-secondary" href="/visibilita"><svg><use href="#i-eye" /></svg>Riepilogo della visibilità</a></div>
+</div>
+
+<section class="card">
+    <h2 class="card-title">Nuova delega</h2>
+    <form method="post" asp-page-handler="Create" class="inline-form">
+        <input class="input" name="name" maxlength="100" required placeholder="Nome della delega (es. Area sviluppo)" autocomplete="off" />
+        <button class="btn btn-primary" type="submit"><svg><use href="#i-plus" /></svg>Crea</button>
+    </form>
+    <p class="muted small">Ogni gruppo può essere gestito da una sola delega; lo stesso gruppo responsabile può averne più di una.</p>
+</section>
+
+@if (Model.Delegations.Count == 0)
+{
+    <div class="empty-box muted">Nessuna delega: ogni gruppo vede tutti gli asset dei suoi clienti e layout.</div>
+}
+else
+{
+    <div class="table-wrap">
+        <table class="table">
+            <thead><tr><th>Delega</th><th>Responsabile</th><th>Gruppi gestiti</th><th>Clienti</th><th></th></tr></thead>
+            <tbody>
+                @foreach (var row in Model.Delegations)
+                {
+                    <tr>
+                        <td><a href="/Admin/Delegation/@row.Delegation.Id"><strong>@row.Delegation.Name</strong></a></td>
+                        <td>@if (row.Manager is null) { <span class="chip chip-warn">solo amministratori</span> } else { @row.Manager }</td>
+                        <td>@(row.Groups.Count == 0 ? "—" : string.Join(", ", row.Groups))</td>
+                        <td>@row.Companies <span class="muted small">(@row.HiddenCompanies con asset nascosti di default)</span></td>
+                        <td class="row-actions"><a class="btn btn-ghost btn-sm" href="/Admin/Delegation/@row.Delegation.Id">Gestisci</a></td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+}
