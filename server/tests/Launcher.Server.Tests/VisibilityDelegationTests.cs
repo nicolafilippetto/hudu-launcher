@@ -163,7 +163,7 @@ public sealed partial class IntegrationTests
 
         // Essere responsabile non apre l'amministrazione.
         Assert.Equal(HttpStatusCode.Redirect, await StatusAsync(boss, "/Admin/Delegations"));
-        Assert.Equal(HttpStatusCode.Redirect, (await PostFormAsync(boss, $"/Admin/Delegation/{id}?handler=RemoveCompany", new() { ["companyId"] = "1" })).StatusCode);
+        Assert.Equal(HttpStatusCode.Redirect, (await PostFormAsync(boss, $"/Admin/Delegation/{id}?handler=Companies", new() { ["ids"] = "1", ["operation"] = "exclude" })).StatusCode);
         Assert.True(await DbAsync(db => db.DelegationCompanies.AnyAsync(c => c.DelegationId == id && c.CompanyId == 1, TestContext.Current.CancellationToken)));
     }
 
@@ -241,7 +241,7 @@ public sealed partial class IntegrationTests
         Assert.Equal(managerGroup, await ManagerAsync());
         Assert.Equal([group], await DbAsync(db => db.DelegationGroups.Where(g => g.DelegationId == id).Select(g => g.GroupId).ToListAsync(ct)));
 
-        await PostFormAsync(admin, url + "AddCompanies", new() { ["companyIds"] = "1", ["mode"] = "hidden" });
+        await PostFormAsync(admin, url + "Companies", new() { ["ids"] = "1", ["operation"] = "hidden" });
         await PostFormAsync(admin, $"/visibilita/{id}/1", new() { ["toggle"] = $"{group}:10:show" });
         Assert.Single(await RulesAsync(group));
         var page = await PageAsync(admin, $"/Admin/Delegation/{id}");
@@ -260,9 +260,9 @@ public sealed partial class IntegrationTests
         Assert.Null(await ManagerAsync());
         Assert.True(await DbAsync(db => db.DelegationCompanies.AnyAsync(c => c.DelegationId == id, ct)));
 
-        await PostFormAsync(admin, url + "RemoveCompany", new() { ["companyId"] = "1" });
+        await PostFormAsync(admin, url + "Companies", new() { ["ids"] = "1", ["operation"] = "exclude" });
         Assert.Empty(await RulesAsync(group));
-        // Tolto dalla delega = nascosto ai gruppi gestiti, copia compresa.
+        // Nascosto ai gruppi gestiti, copia compresa.
         foreach (var managed in new[] { group, copy })
         {
             Assert.True(await DbAsync(db => db.GroupCompanies.AnyAsync(c => c.GroupId == managed && c.CompanyId == 1, ct)));
@@ -297,18 +297,67 @@ public sealed partial class IntegrationTests
     }
 
     [Fact]
-    public async Task Admin_sees_and_closes_customers_left_outside_the_delegation()
+    public async Task Customers_outside_the_delegation_follow_the_group_rules()
     {
         await using var _ = await ExtraVmAsync();
+        var ct = TestContext.Current.CancellationToken;
         var admin = await SignedInClientAsync("capo@example.com");
         var (member, group) = await TechnicianInGroupAsync(GroupListMode.Allow, [1, 2]);
-        var id = await DelegationAsync(null, [group], (1, true));
-        Assert.Contains("1 cliente fuori dalla delega è visibile per intero", WebUtility.HtmlDecode(await PageAsync(admin, $"/Admin/Delegation/{id}")), StringComparison.Ordinal);
-
-        await PostFormAsync(admin, $"/Admin/Delegation/{id}?handler=CloseOutside", []);
-        Assert.DoesNotContain("fuori dalla delega è visibile", WebUtility.HtmlDecode(await PageAsync(admin, $"/Admin/Delegation/{id}")), StringComparison.Ordinal);
+        var id = await DelegationAsync(null, [group], (1, true), (2, true));
         var client = await SignedInClientAsync(member);
-        Assert.DoesNotContain("SRV-NOGW", await PageAsync(client, "/?handler=Search&q=srv"), StringComparison.Ordinal);
+        async Task<bool> SeesAsync(string asset) => (await PageAsync(client, "/?handler=Search&q=srv")).Contains(asset, StringComparison.Ordinal);
+        Task BulkAsync(string operation, string companies) =>
+            PostFormAsync(admin, $"/Admin/Delegation/{id}?handler=Companies", new() { ["ids"] = companies, ["operation"] = operation });
+        Assert.False(await SeesAsync("SRV-NOGW"));
+
+        // Fuori dalla delega: l'elenco del gruppo non cambia e il gruppo lo vede per intero.
+        await PostFormAsync(admin, $"/visibilita/{id}/1", new() { ["toggle"] = $"{group}:{ExtraVmId}:show" });
+        await BulkAsync("remove", "1");
+        await BulkAsync("remove", "2");
+        Assert.True(await SeesAsync("SRV-NOGW"));
+        Assert.Empty(await RulesAsync(group));
+        Assert.Equal([1, 2], await DbAsync(db => db.GroupCompanies.Where(c => c.GroupId == group).Select(c => c.CompanyId).OrderBy(c => c).ToListAsync(ct)));
+
+        // Fuori anche dagli elenchi: non lo vede più, e l'altro cliente resta com'era.
+        await BulkAsync("exclude", "2");
+        Assert.False(await SeesAsync("SRV-NOGW"));
+        Assert.Equal([1], await DbAsync(db => db.GroupCompanies.Where(c => c.GroupId == group).Select(c => c.CompanyId).ToListAsync(ct)));
+
+        // Dentro con un predefinito, poi con l'altro.
+        await BulkAsync("visible", "1");
+        await BulkAsync("hidden", "1");
+        Assert.True((await DbAsync(db => db.DelegationCompanies.SingleAsync(c => c.DelegationId == id, ct))).HiddenByDefault);
+
+        // Un'operazione sconosciuta o un cliente inesistente non cambiano nulla.
+        await BulkAsync("altro", "1");
+        await BulkAsync("hidden", "987654");
+        Assert.Equal(1, await DbAsync(db => db.DelegationCompanies.CountAsync(c => c.DelegationId == id, ct)));
+    }
+
+    [Fact]
+    public async Task Delegation_customers_can_be_searched_and_filtered()
+    {
+        var admin = await SignedInClientAsync("capo@example.com");
+        var (_, group) = await TechnicianInGroupAsync(GroupListMode.Allow, [2]);
+        var id = await DelegationAsync(null, [group], (1, true));
+        async Task<(bool One, bool Two)> ListedAsync(string filter)
+        {
+            var page = await PageAsync(admin, $"/Admin/Delegation/{id}?tab=customers&{filter}");
+            return (page.Contains("aria-label=\"Seleziona Cliente Uno\"", StringComparison.Ordinal), page.Contains("aria-label=\"Seleziona Cliente Due\"", StringComparison.Ordinal));
+        }
+
+        Assert.Equal((true, true), await ListedAsync(""));
+        Assert.Equal((false, true), await ListedAsync("q=due+cliente"));
+        Assert.Equal((true, false), await ListedAsync("state=hidden"));
+        Assert.Equal((false, false), await ListedAsync("state=visible"));
+        Assert.Equal((false, true), await ListedAsync("state=open"));
+        Assert.Equal((false, false), await ListedAsync("state=closed"));
+
+        // Dopo un'azione si torna allo stesso filtro.
+        var response = await PostFormAsync(admin, $"/Admin/Delegation/{id}?handler=Companies",
+            new() { ["ids"] = "1", ["operation"] = "visible", ["tab"] = "customers", ["state"] = "hidden", ["q"] = "uno" });
+        Assert.Contains("state=hidden", response.Headers.Location!.ToString(), StringComparison.Ordinal);
+        Assert.Contains("q=uno", response.Headers.Location!.ToString(), StringComparison.Ordinal);
     }
 
     [Fact]

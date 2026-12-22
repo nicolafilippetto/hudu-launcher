@@ -107,10 +107,10 @@
     }
     else
     {
-        <form method="post" id="bulk-users" class="bulk-bar" hidden data-bulk-users>
+        <form method="post" id="bulk-users" class="bulk-bar" hidden data-bulk-rows>
             <input type="hidden" name="q" value="@Model.Query" />
             <input type="hidden" name="group" value="@Model.GroupFilter" />
-            <strong data-bulk-users-count></strong>
+            <strong data-bulk-rows-count></strong>
             <select class="input input-sm" name="groupId" aria-label="Gruppo di destinazione">
                 @foreach (var g in Model.Groups)
                 {
@@ -123,7 +123,7 @@
         </form>
         <div class="table-wrap">
             <table class="table">
-                <thead><tr><th class="pick"><input type="checkbox" data-pick-all-users aria-label="Seleziona tutti" /></th><th>Nome</th><th>Email</th><th>Ruolo e gruppo</th><th>Launcher</th><th>Ultimo accesso</th><th></th></tr></thead>
+                <thead><tr><th class="pick"><input type="checkbox" data-pick-all-rows aria-label="Seleziona tutti" /></th><th>Nome</th><th>Email</th><th>Ruolo e gruppo</th><th>Launcher</th><th>Ultimo accesso</th><th></th></tr></thead>
                 <tbody>
                     @foreach (var user in Model.Approved)
                     {
@@ -134,7 +134,7 @@
                             <td class="pick">
                                 @if (!self)
                                 {
-                                    <input type="checkbox" name="ids" value="@user.Id" form="bulk-users" data-pick-user aria-label="Seleziona @user.Email" />
+                                    <input type="checkbox" name="ids" value="@user.Id" form="bulk-users" data-pick-row aria-label="Seleziona @user.Email" />
                                 }
                             </td>
                             <td><strong>@(user.DisplayName ?? "—")</strong>@if (self) { <span class="chip">tu</span> }</td>

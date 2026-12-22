@@ -456,8 +456,8 @@
     }
 
     function renderSelection() {
-        // La pagina della visibilità ha una selezione sua.
-        if ($("[data-visibility]")) { return; }
+        // Le pagine con una selezione propria non mostrano quella degli asset.
+        if ($("[data-visibility], .selection-bar[data-bulk-rows]")) { return; }
         $$("[data-pick]").forEach(function (box) { box.checked = isSelected(box.getAttribute("data-pick")); });
         $$("[data-pick-all]").forEach(function (all) {
             var boxes = $$("[data-pick]", all.closest(".section"));
@@ -952,24 +952,26 @@
         if (form && event.target.matches("input[type=radio], select")) { form.requestSubmit(); }
     });
 
-    // Utenti: selezione multipla per spostare di gruppo o bloccare più utenti insieme.
-    var bulkUsers = $("[data-bulk-users]");
-    function renderBulkUsers() {
-        if (!bulkUsers) { return; }
-        var boxes = $$("[data-pick-user]");
+    // Righe selezionate di una tabella (utenti, clienti di una delega) e barra delle azioni.
+    var bulkRows = $("[data-bulk-rows]");
+    function renderBulkRows() {
+        if (!bulkRows) { return; }
+        var boxes = $$("[data-pick-row]");
         var picked = boxes.filter(function (b) { return b.checked; }).length;
-        bulkUsers.hidden = picked === 0;
-        $("[data-bulk-users-count]", bulkUsers).textContent = picked === 1 ? "1 selezionato" : picked + " selezionati";
-        $$("[data-pick-all-users]").forEach(function (all) {
+        bulkRows.hidden = picked === 0;
+        // La barra fissa in basso non deve coprire l'ultima riga.
+        if (bulkRows.matches(".selection-bar")) { document.body.classList.toggle("has-selection", picked > 0); }
+        $("[data-bulk-rows-count]", bulkRows).textContent = picked === 1 ? "1 selezionato" : picked + " selezionati";
+        $$("[data-pick-all-rows]").forEach(function (all) {
             all.checked = boxes.length > 0 && picked === boxes.length;
             all.indeterminate = picked > 0 && picked < boxes.length;
         });
     }
     document.addEventListener("change", function (event) {
-        if (event.target.closest("[data-pick-all-users]")) {
-            $$("[data-pick-user]").forEach(function (b) { b.checked = event.target.checked; });
+        if (event.target.closest("[data-pick-all-rows]")) {
+            $$("[data-pick-row]").forEach(function (b) { b.checked = event.target.checked; });
         }
-        if (event.target.closest("[data-pick-user], [data-pick-all-users]")) { renderBulkUsers(); }
+        if (event.target.closest("[data-pick-row], [data-pick-all-rows]")) { renderBulkRows(); }
         // Approvazione: il gruppo vale solo per i tecnici.
         var approve = event.target.closest("[data-approve-form]");
         if (approve && event.target.name === "admin") {
@@ -977,7 +979,7 @@
             $$(".approve-group select", approve).forEach(function (s) { s.disabled = admin; });
         }
     });
-    renderBulkUsers();
+    renderBulkRows();
 
     function generatePassword() {
         // 20 caratteri senza simboli ambigui: sempre almeno una maiuscola, una minuscola e un numero.

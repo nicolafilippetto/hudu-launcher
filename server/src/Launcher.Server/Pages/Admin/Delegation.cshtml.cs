@@ -6,10 +6,15 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Launcher.Server.Pages.Admin;
 
-/// <summary>Cliente della delega; <see cref="Name"/> null se non è più in Hudu.</summary>
-public sealed record DelegationCompanyRow(int Id, string? Name, bool HiddenByDefault);
+/// <summary>Cliente nell'elenco della delega.</summary>
+/// <param name="Name">null se il cliente non è più in Hudu.</param>
+/// <param name="HiddenByDefault">Predefinito dei suoi asset; null = fuori dalla delega, valgono le regole dei gruppi.</param>
+/// <param name="Groups">Gruppi gestiti che hanno il cliente secondo il proprio elenco.</param>
+public sealed record DelegationCompanyRow(int Id, string? Name, bool? HiddenByDefault, IReadOnlyList<string> Groups);
 
 /// <summary>Una delega di visibilità: gruppo responsabile, gruppi gestiti e clienti con il loro predefinito.</summary>
+// Una casella per cliente: il limite predefinito dei campi (1024) può non bastare.
+[RequestFormLimits(ValueCountLimit = 20_000)]
 public sealed class DelegationModel(AppDbContext db, AuditService audit) : LauncherPageModel
 {
     public VisibilityDelegation Delegation { get; private set; } = null!;
@@ -19,13 +24,22 @@ public sealed class DelegationModel(AppDbContext db, AuditService audit) : Launc
     /// <summary>Gruppi che si possono aggiungere: non gestiti altrove e non responsabili.</summary>
     public IReadOnlyList<UserGroup> GroupOptions { get; private set; } = [];
     public IReadOnlyList<DelegationCompanyRow> Companies { get; private set; } = [];
-    public IReadOnlyList<CachedCompany> OtherCompanies { get; private set; } = [];
+    public int CompaniesTotal { get; private set; }
+    public int Managed { get; private set; }
+    /// <summary>Clienti fuori dalla delega che almeno un gruppo gestito vede per intero, per le proprie regole.</summary>
+    public int Open { get; private set; }
+
+    [BindProperty(SupportsGet = true)]
+    public string? Tab { get; set; }
+
+    [BindProperty(Name = "q", SupportsGet = true)]
+    public string? Query { get; set; }
+
+    [BindProperty(Name = "state", SupportsGet = true)]
+    public string? StateFilter { get; set; }
 
     /// <summary>Il responsabile usa l'elenco dei consentiti: i clienti nuovi non li vede finché non gli si aggiungono.</summary>
     public UserGroup? ManagerWithAllowList { get; private set; }
-
-    /// <summary>Clienti che almeno un gruppo gestito vede per intero, perché fuori dalla delega.</summary>
-    public IReadOnlyList<CachedCompany> Outside { get; private set; } = [];
 
     public async Task<IActionResult> OnGetAsync(int id, CancellationToken ct)
     {
@@ -42,33 +56,44 @@ public sealed class DelegationModel(AppDbContext db, AuditService audit) : Launc
         Groups = groups.Where(g => managed.TryGetValue(g.Id, out var d) && d == id).ToList();
         GroupOptions = groups.Where(g => !managed.ContainsKey(g.Id) && !managers.Contains(g.Id)).ToList();
 
-        var companies = await db.Companies.AsNoTracking().ToListAsync(ct);
-        var names = companies.ToDictionary(c => c.Id, c => c.Name);
-        var listed = await db.DelegationCompanies.AsNoTracking().Where(c => c.DelegationId == id).ToListAsync(ct);
-        Companies = listed.Select(c => new DelegationCompanyRow(c.CompanyId, names.GetValueOrDefault(c.CompanyId), c.HiddenByDefault))
+        // Una delega appena creata parte dai gruppi: senza, i clienti non hanno effetto.
+        Tab = Tab is "customers" or "groups" ? Tab : Groups.Count == 0 ? "groups" : "customers";
+        var listed = await db.DelegationCompanies.AsNoTracking().Where(c => c.DelegationId == id).ToDictionaryAsync(c => c.CompanyId, c => c.HiddenByDefault, ct);
+        var companies = await db.Companies.AsNoTracking().ToDictionaryAsync(c => c.Id, ct);
+        var visibleTo = await VisibleToAsync(id, ct);
+        var rows = companies.Keys.Union(listed.Keys)
+            .Select(c => new DelegationCompanyRow(c, companies.GetValueOrDefault(c)?.Name, listed.TryGetValue(c, out var hidden) ? hidden : null, visibleTo(c)))
             .OrderBy(c => c.Name ?? "~", StringComparer.CurrentCultureIgnoreCase).ToList();
-        var listedIds = listed.Select(c => c.CompanyId).ToHashSet();
-        OtherCompanies = companies.Where(c => !listedIds.Contains(c.Id)).OrderBy(c => c.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+        CompaniesTotal = rows.Count;
+        Managed = listed.Count;
+        Open = rows.Count(c => c.HiddenByDefault is null && c.Groups.Count > 0);
+        var terms = (Query ?? "").Trim().ToLowerInvariant().Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        Companies = rows.Where(c => MatchesState(c) && terms.All((c.Name + " " + companies.GetValueOrDefault(c.Id)?.Nickname).ToLowerInvariant().Contains)).ToList();
         ManagerWithAllowList = await db.UserGroups.AsNoTracking()
             .FirstOrDefaultAsync(g => g.Id == delegation.ManagerGroupId && g.Mode == GroupListMode.Allow, ct);
-        var outside = await OutsideAsync(id, ct);
-        Outside = OtherCompanies.Where(c => outside.Contains(c.Id)).ToList();
         return Page();
     }
 
-    /// <summary>Clienti in Hudu fuori dalla delega ma negli elenchi di un gruppo gestito.</summary>
-    private async Task<HashSet<int>> OutsideAsync(int id, CancellationToken ct)
+    private bool MatchesState(DelegationCompanyRow row) => StateFilter switch
     {
-        var others = await db.Companies.AsNoTracking()
-            .Where(c => !db.DelegationCompanies.Any(d => d.DelegationId == id && d.CompanyId == c.Id)).Select(c => c.Id).ToListAsync(ct);
-        var result = new HashSet<int>();
-        foreach (var group in await db.UserGroups.AsNoTracking().Where(g => db.DelegationGroups.Any(d => d.DelegationId == id && d.GroupId == g.Id)).ToListAsync(ct))
-        {
-            var listed = (await db.GroupCompanies.AsNoTracking().Where(c => c.GroupId == group.Id).Select(c => c.CompanyId).ToListAsync(ct)).ToHashSet();
-            result.UnionWith(others.Where(c => listed.Contains(c) == (group.Mode == GroupListMode.Allow)));
-        }
+        "managed" => row.HiddenByDefault is not null,
+        "hidden" => row.HiddenByDefault == true,
+        "visible" => row.HiddenByDefault == false,
+        "outside" => row.HiddenByDefault is null,
+        "open" => row.HiddenByDefault is null && row.Groups.Count > 0,
+        "closed" => row.HiddenByDefault is null && row.Groups.Count == 0,
+        _ => true,
+    };
 
-        return result;
+    /// <summary>Per ogni cliente, i gruppi gestiti che lo hanno secondo il proprio elenco, delega a parte.</summary>
+    private async Task<Func<int, IReadOnlyList<string>>> VisibleToAsync(int id, CancellationToken ct)
+    {
+        var groups = await db.UserGroups.AsNoTracking().Where(g => db.DelegationGroups.Any(d => d.DelegationId == id && d.GroupId == g.Id)).ToListAsync(ct);
+        var ids = groups.Select(g => g.Id).ToList();
+        var listed = (await db.GroupCompanies.AsNoTracking().Where(c => ids.Contains(c.GroupId)).ToListAsync(ct)).ToLookup(c => c.GroupId, c => c.CompanyId);
+        var lists = groups.OrderBy(g => g.Name, StringComparer.CurrentCultureIgnoreCase)
+            .Select(g => (g.Name, Allow: g.Mode == GroupListMode.Allow, Companies: listed[g.Id].ToHashSet())).ToList();
+        return company => lists.Where(g => g.Companies.Contains(company) == g.Allow).Select(g => g.Name).ToList();
     }
 
     private Task<List<int>> GroupIdsAsync(int id, CancellationToken ct) =>
@@ -96,22 +121,6 @@ public sealed class DelegationModel(AppDbContext db, AuditService audit) : Launc
                 ? "I clienti nuovi di Hudu entreranno nella delega con gli asset nascosti. Quelli di oggi restano come sono."
                 : "I clienti nuovi di Hudu non entrano più da soli nella delega.";
             return "clienti nuovi: " + (enabled ? "aggiunti in automatico, asset nascosti" : "non aggiunti");
-        }, ct);
-
-    /// <summary>Nasconde ai gruppi gestiti i clienti fuori dalla delega.</summary>
-    public Task<IActionResult> OnPostCloseOutsideAsync(int id, CancellationToken ct) =>
-        ChangeAsync(id, async delegation =>
-        {
-            var outside = await OutsideAsync(id, ct);
-            if (outside.Count == 0)
-            {
-                return null;
-            }
-
-            await DelegationLists.CloseAsync(db, await GroupIdsAsync(id, ct), outside, ct);
-            var names = await db.Companies.AsNoTracking().Where(c => outside.Contains(c.Id)).OrderBy(c => c.Name).Select(c => c.Name).ToListAsync(ct);
-            Flash = names.Count == 1 ? $"{names[0]} nascosto ai gruppi gestiti." : $"{names.Count} clienti nascosti ai gruppi gestiti.";
-            return "clienti fuori dalla delega tolti ai gruppi gestiti: " + string.Join(", ", names);
         }, ct);
 
     public Task<IActionResult> OnPostRenameAsync(int id, string? name, CancellationToken ct) =>
@@ -194,59 +203,81 @@ public sealed class DelegationModel(AppDbContext db, AuditService audit) : Launc
             return $"gruppo tolto: {name}";
         }, ct);
 
-    public Task<IActionResult> OnPostAddCompaniesAsync(int id, int[] companyIds, string? mode, CancellationToken ct) =>
+    /// <summary>
+    /// Clienti selezionati: "hidden" e "visible" li mettono nella delega (o ne cambiano il predefinito);
+    /// "remove" li toglie e valgono di nuovo le regole dei gruppi; "exclude" li toglie anche dagli elenchi dei gruppi.
+    /// </summary>
+    public Task<IActionResult> OnPostCompaniesAsync(int id, int[] ids, string? operation, CancellationToken ct) =>
         ChangeAsync(id, async delegation =>
         {
-            var existing = await db.DelegationCompanies.Where(c => c.DelegationId == id).Select(c => c.CompanyId).ToListAsync(ct);
-            var wanted = companyIds.Distinct().Except(existing).ToList();
-            var added = await db.Companies.AsNoTracking().Where(c => wanted.Contains(c.Id)).OrderBy(c => c.Name).ToListAsync(ct);
-            if (added.Count == 0 || mode is not ("hidden" or "visible"))
+            var known = await db.Companies.AsNoTracking().Where(c => ids.Contains(c.Id)).ToDictionaryAsync(c => c.Id, c => c.Name, ct);
+            var rows = await db.DelegationCompanies.Where(c => c.DelegationId == id && ids.Contains(c.CompanyId)).ToListAsync(ct);
+            var selected = known.Keys.Union(rows.Select(r => r.CompanyId)).ToList();
+            if (selected.Count == 0)
             {
-                FlashError = "Scegli almeno un cliente e il predefinito.";
+                FlashError = "Seleziona almeno un cliente.";
                 return null;
             }
 
-            var hidden = mode == "hidden";
-            db.DelegationCompanies.AddRange(added.Select(c => new DelegationCompany { DelegationId = id, CompanyId = c.Id, HiddenByDefault = hidden }));
-            Flash = added.Count == 1 ? $"{added[0].Name} aggiunto alla delega." : $"{added.Count} clienti aggiunti alla delega.";
-            return $"clienti aggiunti (asset {Describe(hidden)}): " + string.Join(", ", added.Select(c => c.Name));
-        }, ct);
+            string Names(IEnumerable<int> companies) =>
+                string.Join(", ", companies.Select(c => known.GetValueOrDefault(c) ?? $"cliente {c}").OrderBy(n => n, StringComparer.CurrentCultureIgnoreCase));
+            string Subject(IReadOnlyCollection<int> companies) => companies.Count == 1 ? Names(companies) : $"{companies.Count} clienti";
 
-    public Task<IActionResult> OnPostCompanyDefaultAsync(int id, int companyId, string? mode, CancellationToken ct) =>
-        ChangeAsync(id, async delegation =>
-        {
-            var row = await db.DelegationCompanies.FindAsync([id, companyId], ct);
-            if (row is null || mode is not ("hidden" or "visible") || row.HiddenByDefault == (mode == "hidden"))
+            switch (operation)
             {
-                return null;
-            }
+                case "hidden" or "visible":
+                    var hidden = operation == "hidden";
+                    var changed = rows.Where(r => r.HiddenByDefault != hidden).ToList();
+                    changed.ForEach(r => r.HiddenByDefault = hidden);
+                    var added = selected.Except(rows.Select(r => r.CompanyId)).ToList();
+                    db.DelegationCompanies.AddRange(added.Select(c => new DelegationCompany { DelegationId = id, CompanyId = c, HiddenByDefault = hidden }));
+                    var touched = added.Concat(changed.Select(r => r.CompanyId)).ToList();
+                    if (touched.Count == 0)
+                    {
+                        Flash = "Nessuna modifica: era già così.";
+                        return null;
+                    }
 
-            row.HiddenByDefault = mode == "hidden";
-            var name = await CompanyNameAsync(companyId, ct);
-            Flash = $"{name}: asset {Describe(row.HiddenByDefault)} finché il responsabile non sceglie. Le scelte già fatte restano.";
-            return $"{name}: asset {Describe(row.HiddenByDefault)}";
+                    Flash = $"{Subject(touched)}: gestiti nella delega, asset {Describe(hidden)} finché il responsabile non sceglie. Le scelte già fatte restano.";
+                    return $"clienti nella delega (asset {Describe(hidden)}): {Names(touched)}";
+
+                case "remove":
+                    if (rows.Count == 0)
+                    {
+                        Flash = "Nessuna modifica: erano già fuori dalla delega.";
+                        return null;
+                    }
+
+                    var removed = rows.Select(r => r.CompanyId).ToList();
+                    await RemoveCompaniesAsync(id, rows, ct);
+                    var visibleTo = await VisibleToAsync(id, ct);
+                    var open = removed.Count(c => visibleTo(c).Count > 0);
+                    Flash = $"{Subject(removed)}: fuori dalla delega, valgono le regole dei gruppi. "
+                            + (open == 0 ? (removed.Count == 1 ? "Nessun gruppo gestito lo vede." : "Nessun gruppo gestito li vede.")
+                                : $"{(removed.Count == 1 ? "È visibile" : $"{open} sono visibili")} per intero ad almeno un gruppo gestito.");
+                    return $"clienti tolti dalla delega (valgono le regole dei gruppi): {Names(removed)}";
+
+                case "exclude":
+                    await DelegationLists.CloseAsync(db, await GroupIdsAsync(id, ct), selected, ct);
+                    await RemoveCompaniesAsync(id, rows, ct);
+                    Flash = $"{Subject(selected)}: fuori dalla delega e dagli elenchi dei gruppi gestiti, che non li vedono più.";
+                    return $"clienti tolti dalla delega e dai gruppi gestiti: {Names(selected)}";
+
+                default:
+                    return null;
+            }
         }, ct);
 
-    public Task<IActionResult> OnPostRemoveCompanyAsync(int id, int companyId, CancellationToken ct) =>
-        ChangeAsync(id, async delegation =>
-        {
-            var row = await db.DelegationCompanies.FindAsync([id, companyId], ct);
-            if (row is null)
-            {
-                return null;
-            }
-
-            await DelegationLists.CloseAsync(db, await GroupIdsAsync(id, ct), [companyId], ct);
-            db.DelegationCompanies.Remove(row);
-            // Le scelte di questo cliente non servono più: se torna nella delega si riparte dal predefinito.
-            db.GroupAssetRules.RemoveRange(await db.GroupAssetRules
-                .Where(r => db.DelegationGroups.Any(g => g.GroupId == r.GroupId && g.DelegationId == id)
-                            && db.Assets.Any(a => a.Id == r.AssetId && a.CompanyId == companyId))
-                .ToListAsync(ct));
-            var name = await CompanyNameAsync(companyId, ct);
-            Flash = $"{name} tolto dalla delega e nascosto ai gruppi gestiti.";
-            return "cliente tolto e nascosto ai gruppi gestiti: " + name;
-        }, ct);
+    /// <summary>Toglie i clienti e le scelte sui loro asset: se tornano nella delega si riparte dal predefinito.</summary>
+    private async Task RemoveCompaniesAsync(int id, List<DelegationCompany> rows, CancellationToken ct)
+    {
+        var companies = rows.Select(r => r.CompanyId).ToList();
+        db.DelegationCompanies.RemoveRange(rows);
+        db.GroupAssetRules.RemoveRange(await db.GroupAssetRules
+            .Where(r => db.DelegationGroups.Any(g => g.GroupId == r.GroupId && g.DelegationId == id)
+                        && db.Assets.Any(a => a.Id == r.AssetId && companies.Contains(a.CompanyId)))
+            .ToListAsync(ct));
+    }
 
     public async Task<IActionResult> OnPostDeleteAsync(int id, CancellationToken ct)
     {
@@ -275,9 +306,6 @@ public sealed class DelegationModel(AppDbContext db, AuditService audit) : Launc
 
     private static string Describe(bool hidden) => hidden ? "nascosti" : "visibili";
 
-    private async Task<string> CompanyNameAsync(int companyId, CancellationToken ct) =>
-        await db.Companies.AsNoTracking().Where(c => c.Id == companyId).Select(c => c.Name).FirstOrDefaultAsync(ct) ?? $"cliente {companyId}";
-
     /// <summary>Come per i gruppi: <paramref name="change"/> restituisce la descrizione per il registro, o null se non c'è nulla da salvare.</summary>
     private async Task<IActionResult> ChangeAsync(int id, Func<VisibilityDelegation, Task<string?>> change, CancellationToken ct)
     {
@@ -295,6 +323,6 @@ public sealed class DelegationModel(AppDbContext db, AuditService audit) : Launc
             await audit.WriteAsync(new AuditEntry("delegation.update", Email, Target: delegation.Name, Details: detail), HttpContext, ct);
         }
 
-        return RedirectToPage(new { id });
+        return RedirectToPage(new { id, tab = Tab, q = Query, state = StateFilter });
     }
 }
