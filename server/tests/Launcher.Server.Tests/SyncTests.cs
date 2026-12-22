@@ -63,6 +63,24 @@ public sealed class SyncTests
         Assert.Null(password.AssetId);
     }
 
+    [Fact]
+    public async Task Company_flags_are_read_from_hudu_and_only_company_flags_are_kept()
+    {
+        using var factory = new ConsoleTokenFactory();
+        await factory.SeedAsync();
+        using var scope = factory.Services.CreateScope();
+
+        var result = await scope.ServiceProvider.GetRequiredService<SyncService>().RunAsync("test", TestContext.Current.CancellationToken);
+
+        Assert.True(result.Success, result.Message);
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var flag = Assert.Single(await db.CompanyFlags.AsNoTracking().ToListAsync(TestContext.Current.CancellationToken));
+        Assert.Equal((70, 2, 3), (flag.Id, flag.CompanyId, flag.FlagTypeId));
+        Assert.Equal("Intervento in corso: sentire il referente", flag.Description);
+        Assert.Equal(new DateTimeOffset(2026, 12, 22, 9, 0, 0, TimeSpan.Zero), flag.CreatedAt);
+        Assert.Equal(["Critical", "Da rivedere"], await db.FlagTypes.AsNoTracking().OrderBy(t => t.Id).Select(t => t.Name).ToListAsync(TestContext.Current.CancellationToken));
+    }
+
     /// <summary>Come RustDesk Server Pro con un token della console: GET sì, POST no.</summary>
     private sealed class ConsoleTokenFactory : LauncherFactory
     {

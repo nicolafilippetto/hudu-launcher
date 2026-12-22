@@ -1,0 +1,25 @@
+@model IReadOnlyList<CompanyAlert>
+@* Avvisi del cliente (flag di Hudu): in alto nella pagina del cliente, ben visibili. *@
+@foreach (var alert in Model)
+{
+    <div class="flag-banner @(alert.RequiresConfirmation ? "is-confirm" : "")" role="alert">
+        <svg><use href="#i-flag" /></svg>
+        <div>
+            <div class="flag-banner-head">
+                <strong>@alert.TypeName</strong>
+                @if (alert.CreatedAt is { } created)
+                {
+                    <span class="small">dal @created.ToLocalTime().ToString("d MMMM yyyy", System.Globalization.CultureInfo.GetCultureInfo("it-IT"))</span>
+                }
+                @if (alert.RequiresConfirmation)
+                {
+                    <span class="small">· si conferma prima di collegarsi</span>
+                }
+            </div>
+            @if (alert.Description is not null)
+            {
+                <p>@alert.Description</p>
+            }
+        </div>
+    </div>
+}

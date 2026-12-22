@@ -44,8 +44,96 @@
             },
             body: JSON.stringify(body || {})
         });
-        if (!response.ok) { throw new Error(await readError(response)); }
+        if (!response.ok) {
+            var data = null;
+            try { data = await response.clone().json(); } catch (e) { /* risposta non JSON */ }
+            var error = new Error(await readError(response));
+            // Avvisi del cliente da confermare prima di collegarsi (flag di Hudu).
+            if (response.status === 409 && data && Array.isArray(data.confirm)) { error.confirm = data.confirm; }
+            throw error;
+        }
         return response.json();
+    }
+
+    // Come postJson, ma se il cliente ha avvisi da confermare li mostra e, confermati, ripete la richiesta
+    // con i flag letti. null = il tecnico ha annullato.
+    async function postConfirmingAlerts(url, body) {
+        try {
+            return await postJson(url, body);
+        } catch (error) {
+            if (!error.confirm) { throw error; }
+            var confirmed = await confirmAlerts(error.confirm);
+            if (!confirmed) { return null; }
+            body.confirmedFlags = confirmed;
+            return await postJson(url, body);
+        }
+    }
+
+    function element(tag, className, text) {
+        var el = document.createElement(tag);
+        if (className) { el.className = className; }
+        if (text) { el.textContent = text; }
+        return el;
+    }
+
+    // Finestra con gli avvisi: solo testo (textContent), niente HTML che arriva da Hudu.
+    function confirmAlerts(companies) {
+        return new Promise(function (resolve) {
+            var ids = [];
+            var dialog = element("dialog", "modal modal-sm alert-confirm");
+            dialog.setAttribute("aria-labelledby", "alert-confirm-title");
+            var head = element("div", "modal-head");
+            var title = element("h2", "modal-title", "Avviso sul cliente");
+            title.id = "alert-confirm-title";
+            head.appendChild(title);
+            dialog.appendChild(head);
+
+            var body = element("div", "alert-confirm-body");
+            companies.forEach(function (company) {
+                if (companies.length > 1) { body.appendChild(element("p", "alert-confirm-company", company.company)); }
+                (company.alerts || []).forEach(function (alert) {
+                    ids.push(alert.id);
+                    var box = element("div", "flag-alert");
+                    var line = element("div", "flag-alert-head");
+                    line.appendChild(element("strong", null, alert.type));
+                    var when = alert.createdAt ? new Date(alert.createdAt) : null;
+                    var meta = (companies.length === 1 ? company.company : "")
+                        + (when && !isNaN(when) ? (companies.length === 1 ? " · " : "") + when.toLocaleDateString("it-IT", { day: "numeric", month: "long", year: "numeric" }) : "");
+                    if (meta) { line.appendChild(element("span", "muted small", meta)); }
+                    box.appendChild(line);
+                    if (alert.description) { box.appendChild(element("p", "flag-alert-text", alert.description)); }
+                    body.appendChild(box);
+                });
+            });
+            var check = element("label", "check");
+            var box = element("input");
+            box.type = "checkbox";
+            check.appendChild(box);
+            check.appendChild(element("span", null, "Ho letto l'avviso e voglio collegarmi comunque"));
+            body.appendChild(check);
+            dialog.appendChild(body);
+
+            var foot = element("div", "modal-foot");
+            var actions = element("div", "actions");
+            var cancel = element("button", "btn btn-secondary", "Annulla");
+            cancel.type = "button";
+            var go = element("button", "btn btn-primary", "Collegati");
+            go.type = "button";
+            go.disabled = true;
+            actions.appendChild(cancel);
+            actions.appendChild(go);
+            foot.appendChild(actions);
+            dialog.appendChild(foot);
+
+            var result = null;
+            box.addEventListener("change", function () { go.disabled = !box.checked; });
+            cancel.addEventListener("click", function () { dialog.close(); });
+            go.addEventListener("click", function () { if (box.checked) { result = ids; dialog.close(); } });
+            dialog.addEventListener("close", function () { dialog.remove(); resolve(result); });
+            document.body.appendChild(dialog);
+            dialog.showModal();
+            cancel.focus();
+        });
     }
 
     function busy(button, on) {
@@ -376,9 +464,10 @@
         busy(button, true);
         try {
             var count = selectedIds().length;
-            var offline = await postJson("/api/offline", {
+            var offline = await postConfirmingAlerts("/api/offline", {
                 assetIds: selectedIds().map(function (id) { return parseInt(id, 10); })
             });
+            if (!offline) { return; }
             window.location.href = offline.url;
             clearSelection();
             toast(count + " asset inviati al Launcher: li trovi in \"Pronte offline\" per " + offlineMinutes + " minuti. Non chiudere il Launcher.", "ok");
@@ -403,11 +492,12 @@
         busy(shown, true);
         try { localStorage.setItem("launcher-connect-mode", mode); } catch (e) { /* ignorato */ }
         try {
-            var result = await postJson("/api/connect", {
+            var result = await postConfirmingAlerts("/api/connect", {
                 assetId: parseInt(button.getAttribute("data-connect"), 10),
                 key: button.getAttribute("data-key"),
                 mode: mode
             });
+            if (!result) { return; }
             window.location.href = result.url;
             toast("Apertura del Launcher… Se non succede nulla, installa Hudu Launcher per Windows.");
         } catch (error) {

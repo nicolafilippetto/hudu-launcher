@@ -99,6 +99,30 @@
     </form>
 </section>
 
+<section class="card" id="flags">
+    <h2 class="card-title"><svg><use href="#i-flag" /></svg>Avvisi dei clienti (flag di Hudu)</h2>
+    <p class="muted small">
+        I flag messi su un cliente in Hudu compaiono nel portale: in cima alla pagina del cliente, nell'elenco dei clienti e
+        accanto ai suoi asset nei risultati. Per i tipi scelti qui, prima di collegarsi (o di preparare la cache offline) il
+        tecnico deve confermare di aver letto l'avviso; la conferma resta nel registro. Serve Hudu 2.40 o successivo.
+    </p>
+    @if (Model.FlagTypes.Count == 0)
+    {
+        <p class="muted small">Nessun tipo di flag letto da Hudu: compaiono qui dopo la prossima sincronizzazione.</p>
+    }
+    else
+    {
+        <form method="post" asp-page-handler="Flags" class="stack">
+            <span class="small">Chiedono conferma prima di collegarsi:</span>
+            @foreach (var type in Model.FlagTypes)
+            {
+                <label class="check"><input type="checkbox" name="confirmTypes" value="@type.Id" checked="@Model.ConfirmFlagTypes.Contains(type.Id)" /><span>@type.Name</span></label>
+            }
+            <div class="actions"><button class="btn btn-primary" type="submit">Salva</button></div>
+        </form>
+    }
+</section>
+
 <section class="card" id="rdp">
     <h2 class="card-title"><svg><use href="#i-monitor" /></svg>Desktop remoto: predefiniti per tutti</h2>
     <p class="muted small">

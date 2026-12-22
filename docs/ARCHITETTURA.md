@@ -191,6 +191,7 @@ un giorno e tolta da asset e connessioni.
 | Protocollo / porta | Dedotto dal tipo (Windows → RDP 3389, Linux → SSH 22, firewall → HTTPS 443) o da campo dedicato |
 | Credenziale | Hudu asset password assegnata all'asset o collegata come *related* (`relations`) |
 | Pagina web | FQDN dell'IPAM per l'IP dell'asset (o l'IP, se scelto nell'editor) |
+| Avvisi del cliente | Hudu `flags` sul cliente e `flag_types`; conferma per i tipi scelti nelle impostazioni |
 | Jump host RustDesk del cliente | **Da definire** (vedi 5.2) |
 | Password RustDesk | Configurazione del server |
 

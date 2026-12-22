@@ -26,6 +26,8 @@ public static class SettingKeys
     public const string HuduApiKey = "hudu.apiKey";
     public const string HuduSyncMinutes = "hudu.syncMinutes";
     public const string HuduPageSize = "hudu.pageSize";
+    /// <summary>ID dei tipi di flag di Hudu che, messi su un cliente, chiedono conferma prima di collegarsi (separati da virgola).</summary>
+    public const string HuduConfirmFlagTypes = "hudu.confirmFlagTypes";
 
     public const string RdpDefaults = "rdp.defaults";
     public const string WebDefaults = "web.defaults";
@@ -270,6 +272,14 @@ public sealed class SettingsService(IDbContextFactory<AppDbContext> dbFactory, I
         Get(SettingKeys.HuduApiKey),
         GetInt(SettingKeys.HuduSyncMinutes, 15, 5, 1440),
         GetInt(SettingKeys.HuduPageSize, 500, 25, 1000));
+
+    /// <summary>Tipi di flag di Hudu che chiedono conferma prima di collegarsi a un cliente.</summary>
+    public IReadOnlySet<int> ConfirmFlagTypes =>
+        (Get(SettingKeys.HuduConfirmFlagTypes) ?? "")
+            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(v => int.TryParse(v, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var id) ? id : 0)
+            .Where(id => id > 0)
+            .ToHashSet();
 
     public RustDeskSettings RustDesk
     {

@@ -173,6 +173,25 @@ public sealed class CachedCompany
     public string? HuduUrl { get; set; }
 }
 
+/// <summary>Tipo di flag di Hudu, copiato a ogni sincronizzazione.</summary>
+public sealed class CachedFlagType
+{
+    public int Id { get; set; }
+    public required string Name { get; set; }
+    /// <summary>Colore scelto in Hudu (nome o #rrggbb), solo per mostrarlo.</summary>
+    public string? Color { get; set; }
+}
+
+/// <summary>Flag messo su un cliente in Hudu (es. "Critical" con una descrizione).</summary>
+public sealed class CachedCompanyFlag
+{
+    public int Id { get; set; }
+    public int CompanyId { get; set; }
+    public int FlagTypeId { get; set; }
+    public string? Description { get; set; }
+    public DateTimeOffset? CreatedAt { get; set; }
+}
+
 public sealed class CachedLayout
 {
     public int Id { get; set; }
