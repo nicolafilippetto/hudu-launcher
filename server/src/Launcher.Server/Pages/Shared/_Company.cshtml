@@ -94,6 +94,13 @@
     }
 </div>
 
+@if (Model.Alerts.Count > 0)
+{
+    <div class="flag-banners">
+        <partial name="_CompanyAlerts" model="Model.Alerts" />
+    </div>
+}
+
 @if (!Model.Groups.Any())
 {
     <div class="empty">

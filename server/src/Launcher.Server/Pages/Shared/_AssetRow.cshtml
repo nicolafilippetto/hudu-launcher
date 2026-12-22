@@ -30,6 +30,14 @@
             {
                 <a class="chip chip-link" href="/?c=@Model.Asset.CompanyId"><svg><use href="#i-building" /></svg>@Model.CompanyName</a>
             }
+            @if (showCompany && Model.Alerts.Count > 0)
+            {
+                var first = Model.Alerts[0];
+                <a class="chip chip-flag @(first.RequiresConfirmation ? "is-confirm" : "")" href="/?c=@Model.Asset.CompanyId"
+                   title="@(string.Join("\n", Model.Alerts.Select(a => a.TypeName + (a.Description is null ? "" : ": " + a.Description))))">
+                    <svg><use href="#i-flag" /></svg>@first.TypeName@(Model.Alerts.Count > 1 ? $" +{Model.Alerts.Count - 1}" : "")
+                </a>
+            }
         </div>
         <div class="asset-meta">
             @if (primary?.Host is not null)

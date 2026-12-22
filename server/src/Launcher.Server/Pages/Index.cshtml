@@ -19,6 +19,11 @@
                     <a class="company-item @(company.Id == Model.CompanyId ? "active" : "")" href="/?c=@company.Id"
                        data-name="@company.Name.ToLowerInvariant() @(company.Nickname?.ToLowerInvariant())">
                         <span class="company-name">@company.Name</span>
+                        @if (company.Alerts.Count > 0)
+                        {
+                            <svg class="company-flag @(company.Alerts.Any(x => x.RequiresConfirmation) ? "is-confirm" : "")" role="img"
+                                 aria-label="Avviso: @company.Alerts[0].TypeName"><title>@string.Join(", ", company.Alerts.Select(x => x.TypeName))</title><use href="#i-flag" /></svg>
+                        }
                         <span class="company-count">@company.AssetCount</span>
                     </a>
                 }

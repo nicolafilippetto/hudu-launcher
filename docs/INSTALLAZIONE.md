@@ -287,6 +287,10 @@ leggono più (vanno reinseriti dalla sezione admin).
    non si usa. Le **pagine web** usano l'**FQDN** che l'IPAM associa all'IP (es.
    `vcenter.cliente.local`, o `https://vcenter.cliente.local:9443/ui` con porta e percorso);
    nell'editor si può scegliere di usare l'IP. Senza FQDN nell'IPAM si usa l'IP.
+   **Avvisi dei clienti**: i flag che in Hudu sono messi su un cliente (Hudu 2.40 o successivo) si
+   leggono a ogni sincronizzazione e con **Aggiorna da Hudu**. In **Impostazioni → Avvisi dei
+   clienti** si scelgono i tipi di flag (es. *Critical*) che chiedono conferma prima di collegarsi;
+   gli altri compaiono solo come avviso. I tipi compaiono dopo la prima sincronizzazione.
 6. **Accessi di emergenza**: crearne almeno un secondo (password robusta + app di autenticazione).
 7. Entrare con **Accedi con Microsoft 365**: la richiesta finisce in attesa. Con l'accesso di
    emergenza approvarla in **Utenti → Approva… → Amministratore**; da quel momento l'accesso locale serve solo per

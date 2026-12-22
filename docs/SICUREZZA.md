@@ -82,6 +82,13 @@ server (se la licenza lo consente), rotazione periodica, alert sugli accessi API
   Il tunnel va sempre all'IP; il "nome per il browser" (FQDN) cambia solo l'indirizzo della pagina: il
   proxy della scheda porta quel nome nel tunnel verso lo stesso IP, senza DNS, quindi non può far uscire
   traffico (né password) verso un altro host.
+- **Avvisi dei clienti (flag di Hudu)**: letti in sola lettura (`flags`, `flag_types`) e mostrati come
+  solo testo (l'eventuale HTML della descrizione viene tolto, lunghezza limitata). Se Hudu non risponde
+  restano quelli già letti: un avviso non sparisce per un errore di rete. Per i tipi scelti dagli admin
+  il controllo è sul server: `/api/connect` e `/api/offline` rispondono 409 con gli avvisi finché la
+  richiesta non conferma ogni flag da confermare, uno per uno (un flag nuovo chiede una nuova conferma).
+  La risposta riguarda solo clienti che l'utente già vede. La conferma va nel registro con il biglietto
+  (`ticket.create`, `offline.prepare`: "avviso confermato").
 - **Codici OTP**: se in Hudu la credenziale ha un segreto OTP, il portale calcola il codice del momento
   (TOTP, RFC 6238) solo quando il tecnico chiede l'accesso web; il segreto non lascia mai il portale e al
   Launcher arriva solo il codice, valido per pochi secondi. Nel registro `web.login` compare "+ codice OTP".

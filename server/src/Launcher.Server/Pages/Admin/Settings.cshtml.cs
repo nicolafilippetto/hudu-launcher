@@ -1,13 +1,15 @@
 using Launcher.Server.Audit;
 using Launcher.Server.Connections;
+using Launcher.Server.Data;
 using Launcher.Server.Integrations;
 using Launcher.Server.Security;
 using Launcher.Server.Settings;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
 
 namespace Launcher.Server.Pages.Admin;
 
-public sealed class SettingsModel(SettingsService settings, AuditService audit, IServiceProvider services, IHttpClientFactory httpFactory, IHostEnvironment environment, TimeProvider time) : LauncherPageModel
+public sealed class SettingsModel(SettingsService settings, AppDbContext db, AuditService audit, IServiceProvider services, IHttpClientFactory httpFactory, IHostEnvironment environment, TimeProvider time) : LauncherPageModel
 {
     public EntraCertificateInfo? Certificate => EntraCredential.Describe(settings.Entra.Certificate);
 
@@ -31,8 +33,28 @@ public sealed class SettingsModel(SettingsService settings, AuditService audit, 
 
     public string ClientIp => HttpContext.Connection.RemoteIpAddress?.ToString() ?? "?";
 
-    public void OnGet()
+    /// <summary>Tipi di flag letti da Hudu all'ultima sincronizzazione.</summary>
+    public IReadOnlyList<CachedFlagType> FlagTypes { get; private set; } = [];
+
+    public IReadOnlySet<int> ConfirmFlagTypes => settings.ConfirmFlagTypes;
+
+    public async Task OnGetAsync(CancellationToken ct)
     {
+        FlagTypes = await db.FlagTypes.AsNoTracking().OrderBy(t => t.Name).ToListAsync(ct);
+    }
+
+    /// <summary>Tipi di flag di Hudu che, messi su un cliente, chiedono conferma prima di collegarsi.</summary>
+    public async Task<IActionResult> OnPostFlagsAsync(int[]? confirmTypes, CancellationToken ct)
+    {
+        var known = await db.FlagTypes.AsNoTracking().ToDictionaryAsync(t => t.Id, t => t.Name, ct);
+        // Si tengono anche i tipi scelti prima e non più letti da Hudu (es. sincronizzazione non riuscita).
+        var chosen = (confirmTypes ?? []).Where(id => id > 0 && (known.ContainsKey(id) || settings.ConfirmFlagTypes.Contains(id)))
+            .Distinct().Order().Take(100).ToList();
+        await SaveAsync(new Dictionary<string, string?>
+        {
+            [SettingKeys.HuduConfirmFlagTypes] = chosen.Count == 0 ? null : string.Join(',', chosen.Select(id => id.ToString(System.Globalization.CultureInfo.InvariantCulture))),
+        }, "Avvisi dei clienti", chosen.Count == 0 ? "nessun tipo" : string.Join(", ", chosen.Select(id => known.GetValueOrDefault(id) ?? "#" + id)));
+        return RedirectToPage(null, null, "flags");
     }
 
     public bool PersonalCredentialsEnabled => settings.PersonalCredentialsEnabled;

@@ -104,6 +104,11 @@ Ogni connessione, e ogni credenziale consegnata, finisce nel registro accessi de
   indicare "nessun gateway" per una connessione o per un intero cliente senza RustDesk (solo
   connessioni dirette, senza avvisi), e "nessuna credenziale" quando va inserita a mano. RustDesk è
   facoltativo: senza, il portale offre solo la connessione diretta (dalla rete del cliente o in VPN).
+- **Avvisi dei clienti dai flag di Hudu**: un flag messo sul cliente (per esempio *Critical* con la
+  descrizione "intervento in corso, sentire il referente") compare in cima alla pagina del cliente,
+  nell'elenco dei clienti e accanto ai suoi asset nei risultati. Per i tipi di flag scelti dagli admin,
+  prima di collegarsi (o di preparare la cache offline) bisogna confermare di aver letto l'avviso: il
+  portale non crea il biglietto senza la conferma, che resta nel registro. Serve Hudu 2.40 o successivo.
 - **Indirizzi dall'IPAM di Hudu**, con segnalazione degli asset senza IP o con più IP da scegliere;
   si possono scegliere anche gli IP dello stesso cliente correlati all'asset (es. IP pubblico della WAN).
   Il tunnel va sempre all'IP (il jump host non deve risolvere nomi); nel browser integrato la pagina

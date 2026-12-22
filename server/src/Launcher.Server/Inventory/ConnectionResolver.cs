@@ -61,6 +61,9 @@ public sealed record ResolvedAsset(
     IReadOnlyList<ResolvedConnection> Connections,
     bool IsFavorite)
 {
+    /// <summary>Avvisi del cliente (flag di Hudu), da mostrare accanto all'asset.</summary>
+    public IReadOnlyList<CompanyAlert> Alerts { get; init; } = [];
+
     public bool Hidden => Setting?.Hidden == true;
 
     public bool NeedsAttention => Connections.Count == 0 || Connections.Any(c => c.Issues.Count > 0);
@@ -89,6 +92,8 @@ public sealed class ResolutionContext
     /// <summary>Credenziali personali utilizzabili sui clienti risolti, con la copia dell'utente (vuoto se spente).</summary>
     public IReadOnlyDictionary<int, PersonalOption> Personal { get; init; } = new Dictionary<int, PersonalOption>();
     public bool PersonalEnabled { get; init; }
+    /// <summary>Avvisi dei clienti risolti (flag di Hudu).</summary>
+    public IReadOnlyDictionary<int, IReadOnlyList<CompanyAlert>> Alerts { get; init; } = new Dictionary<int, IReadOnlyList<CompanyAlert>>();
 }
 
 /// <summary>
@@ -295,7 +300,10 @@ public static class ConnectionResolver
                 directOnly: extraDirect, huduHosts: huduHosts));
         }
 
-        return new ResolvedAsset(asset, companyName, setting, connections, ctx.Favorites.Contains(asset.Id));
+        return new ResolvedAsset(asset, companyName, setting, connections, ctx.Favorites.Contains(asset.Id))
+        {
+            Alerts = ctx.Alerts.GetValueOrDefault(asset.CompanyId) ?? [],
+        };
     }
 
     private static bool IsWebProtocol(ConnectionProtocol protocol) => protocol is ConnectionProtocol.Http or ConnectionProtocol.Https;

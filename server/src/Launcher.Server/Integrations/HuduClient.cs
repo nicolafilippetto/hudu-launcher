@@ -8,6 +8,12 @@ namespace Launcher.Server.Integrations;
 
 public sealed record HuduCompany(int Id, string Name, string? Nickname, string? Url);
 
+/// <summary>Tipo di flag di Hudu (es. "Critical"): nome e colore scelti in Hudu.</summary>
+public sealed record HuduFlagType(int Id, string Name, string? Color);
+
+/// <summary>Flag messo su un cliente in Hudu, con la sua descrizione.</summary>
+public sealed record HuduCompanyFlag(int Id, int CompanyId, int FlagTypeId, string? Description, DateTimeOffset? CreatedAt);
+
 public sealed record HuduLayout(int Id, string Name, string? Icon, IReadOnlyList<string> FieldLabels);
 
 public sealed record HuduAsset(
@@ -215,6 +221,47 @@ public sealed class HuduClient(IHttpClientFactory httpFactory, SettingsService s
         }
 
         return [.. result];
+    }
+
+    /// <summary>Tipi di flag definiti in Hudu (API presente da Hudu 2.40).</summary>
+    public async Task<IReadOnlyList<HuduFlagType>> GetFlagTypesAsync(CancellationToken ct)
+    {
+        var result = new List<HuduFlagType>();
+        await foreach (var item in GetPagedAsync("flag_types", "flag_types", null, ct))
+        {
+            if (GetInt(item, "id") is { } id && id > 0)
+            {
+                result.Add(new HuduFlagType(id, GetString(item, "name") ?? "Flag", GetString(item, "color")));
+            }
+        }
+
+        return result;
+    }
+
+    /// <summary>Flag messi sui clienti (tutti o di un solo cliente).</summary>
+    public async Task<IReadOnlyList<HuduCompanyFlag>> GetCompanyFlagsAsync(CancellationToken ct, int? companyId = null)
+    {
+        var result = new List<HuduCompanyFlag>();
+        var query = "flagable_type=Company" + (companyId is null ? "" : $"&flagable_id={companyId}");
+        await foreach (var item in GetPagedAsync("flags", "flags", query, ct))
+        {
+            // Si ricontrolla il tipo: un filtro ignorato da Hudu non deve far finire flag di altri oggetti sul cliente.
+            var id = GetInt(item, "id") ?? 0;
+            var company = GetInt(item, "flagable_id") ?? 0;
+            var type = GetInt(item, "flag_type_id") ?? 0;
+            if (!string.Equals(GetString(item, "flagable_type"), "Company", StringComparison.Ordinal)
+                || id <= 0 || company <= 0 || type <= 0 || (companyId is not null && company != companyId))
+            {
+                continue;
+            }
+
+            var created = DateTimeOffset.TryParse(GetString(item, "created_at"), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var at)
+                ? at
+                : (DateTimeOffset?)null;
+            result.Add(new HuduCompanyFlag(id, company, type, GetString(item, "description"), created));
+        }
+
+        return result;
     }
 
     /// <summary>

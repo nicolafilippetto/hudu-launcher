@@ -4,10 +4,18 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Launcher.Server.Inventory;
 
-public sealed record CompanySummary(int Id, string Name, string? Nickname, int AssetCount, bool HasGateway);
+public sealed record CompanySummary(int Id, string Name, string? Nickname, int AssetCount, bool HasGateway)
+{
+    /// <summary>Avvisi del cliente (flag di Hudu).</summary>
+    public IReadOnlyList<CompanyAlert> Alerts { get; init; } = [];
+}
 
 public sealed record CompanyView(CachedCompany Company, string? GatewayPeerId, string? GatewaySource, IReadOnlyList<IGrouping<string, ResolvedAsset>> Groups,
-    bool NoRustDesk = false);
+    bool NoRustDesk = false)
+{
+    /// <summary>Avvisi del cliente (flag di Hudu).</summary>
+    public IReadOnlyList<CompanyAlert> Alerts { get; init; } = [];
+}
 
 /// <summary>Letture dell'inventario in cache per il portale e per il connettore.</summary>
 /// <remarks>
@@ -29,10 +37,14 @@ public sealed class InventoryService(AppDbContext db, Settings.SettingsService s
             .Concat(await db.Assets.Where(a => a.RustDeskId != null && !a.IsConnectable).Select(a => a.CompanyId).ToListAsync(ct))
             .ToHashSet();
         var companies = await db.Companies.AsNoTracking().ToListAsync(ct);
+        var alerts = await CompanyAlerts.LoadAsync(db, counts.Keys, settings.ConfirmFlagTypes, ct);
         return companies
             .Where(c => counts.ContainsKey(c.Id))
             .OrderBy(c => c.Name, StringComparer.CurrentCultureIgnoreCase)
-            .Select(c => new CompanySummary(c.Id, c.Name, c.Nickname, counts[c.Id], gateways.Contains(c.Id)))
+            .Select(c => new CompanySummary(c.Id, c.Name, c.Nickname, counts[c.Id], gateways.Contains(c.Id))
+            {
+                Alerts = alerts.GetValueOrDefault(c.Id) ?? [],
+            })
             .ToList();
     }
 
@@ -57,7 +69,10 @@ public sealed class InventoryService(AppDbContext db, Settings.SettingsService s
         ctx.CompanySettings.TryGetValue(companyId, out var setting);
         var gateway = setting?.GatewayPeerId ?? ctx.HuduCompanyGateways.GetValueOrDefault(companyId);
         var source = setting?.GatewayPeerId is not null ? "impostato nel portale" : gateway is not null ? "da Hudu" : null;
-        return new CompanyView(company, gateway, source, groups, setting?.NoRustDesk == true);
+        return new CompanyView(company, gateway, source, groups, setting?.NoRustDesk == true)
+        {
+            Alerts = ctx.Alerts.GetValueOrDefault(companyId) ?? [],
+        };
     }
 
     /// <summary>Ricerca per parole; con <paramref name="companyId"/> solo dentro quel cliente.</summary>
@@ -171,6 +186,7 @@ public sealed class InventoryService(AppDbContext db, Settings.SettingsService s
             .ToDictionary(g => g.Key, g => g.First().RustDeskId!);
         var favorites = (await db.Favorites.Where(f => f.UserEmail == userEmail && assetIds.Contains(f.AssetId)).Select(f => f.AssetId).ToListAsync(ct)).ToHashSet();
         var personalOptions = await personal.ForCompaniesAsync(companyIds, userEmail, ct);
+        var alerts = await CompanyAlerts.LoadAsync(db, companyIds, settings.ConfirmFlagTypes, ct);
 
         return new ResolutionContext
         {
@@ -188,6 +204,7 @@ public sealed class InventoryService(AppDbContext db, Settings.SettingsService s
             RustDeskEnabled = settings.RustDesk.Enabled,
             Personal = personalOptions.ToDictionary(o => o.Id),
             PersonalEnabled = personal.Enabled,
+            Alerts = alerts,
         };
     }
 }

@@ -241,6 +241,31 @@ public class LauncherFactory : WebApplicationFactory<Program>
                 });
             }
 
+            if (name == "flag_types")
+            {
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(request.RequestUri!.Query.Contains("page=1&", StringComparison.Ordinal)
+                        ? """{"flag_types":[{"id":3,"name":"Critical","color":"red"},{"id":4,"name":"Da rivedere","color":"yellow"}]}"""
+                        : """{"flag_types":[]}""", System.Text.Encoding.UTF8, "application/json"),
+                });
+            }
+
+            if (name == "flags")
+            {
+                // Un flag sul cliente 2 e uno su un asset (non è un avviso del cliente).
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(request.RequestUri!.Query.Contains("page=1&", StringComparison.Ordinal)
+                        ? """
+                          {"flags":[
+                            {"id":70,"flag_type_id":3,"flagable_type":"Company","flagable_id":2,"description":"Intervento in corso: sentire il referente","created_at":"2026-12-22T09:00:00Z"},
+                            {"id":71,"flag_type_id":4,"flagable_type":"Asset","flagable_id":20,"description":"Da rivedere"}]}
+                          """
+                        : """{"flags":[]}""", System.Text.Encoding.UTF8, "application/json"),
+                });
+            }
+
             if (name is "companies" or "asset_layouts" or "assets")
             {
                 return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)

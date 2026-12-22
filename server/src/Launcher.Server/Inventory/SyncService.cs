@@ -126,6 +126,7 @@ public sealed class SyncService(
 
             var passwords = (await hudu.GetPasswordInfosAsync(ct)).Select(ToCached).ToList();
             var relationsError = await ApplyPasswordRelationsAsync(hudu, passwords, ct);
+            var (flags, flagError) = await ReadFlagsAsync(hudu, null, ct);
 
             List<CachedPeer>? peers = null;
             string? peerError = null;
@@ -163,6 +164,11 @@ public sealed class SyncService(
             db.Companies.AddRange(companies.DistinctBy(c => c.Id).Select(c => new CachedCompany { Id = c.Id, Name = c.Name, Nickname = c.Nickname, HuduUrl = c.Url }));
             db.Assets.AddRange(assets.DistinctBy(a => a.Id));
             db.Passwords.AddRange(passwords.DistinctBy(p => p.Id));
+            if (flags is not null)
+            {
+                await ReplaceFlagsAsync(db, flags, null, ct);
+            }
+
             if (peers is not null)
             {
                 await db.Peers.ExecuteDeleteAsync(ct);
@@ -175,7 +181,7 @@ public sealed class SyncService(
             var peerCount = peers?.Count ?? await db.Peers.CountAsync(ct);
             var message = $"{companies.Count} clienti, {assets.Count(a => a.IsConnectable)} asset, {passwords.Count} credenziali, "
                           + $"{ipam.ByAsset.Values.Sum(v => v.Count)} IP dall'IPAM, {peerCount} dispositivi RustDesk";
-            var warning = string.Join(" · ", new[] { peerError is null ? null : "RustDesk: " + peerError, ipamError, relationsError }.OfType<string>());
+            var warning = string.Join(" · ", new[] { peerError is null ? null : "RustDesk: " + peerError, ipamError, relationsError, flagError }.OfType<string>());
             await UpdateStateAsync(s =>
             {
                 s.LastSuccessAt = DateTimeOffset.UtcNow;
@@ -266,17 +272,23 @@ public sealed class SyncService(
                     .Select(ToCached)
                     .ToList();
                 var relationsError = await ApplyPasswordRelationsAsync(hudu, passwords, ct);
+                var (flags, flagError) = await ReadFlagsAsync(hudu, companyId, ct);
 
                 await using var tx = await db.Database.BeginTransactionAsync(ct);
                 await db.Assets.Where(a => a.CompanyId == companyId).ExecuteDeleteAsync(ct);
                 await db.Passwords.Where(p => p.CompanyId == companyId).ExecuteDeleteAsync(ct);
+                if (flags is not null)
+                {
+                    await ReplaceFlagsAsync(db, flags, companyId, ct);
+                }
+
                 db.Assets.AddRange(assets.DistinctBy(a => a.Id));
                 db.Passwords.AddRange(passwords.DistinctBy(p => p.Id));
                 await db.SaveChangesAsync(ct);
                 await tx.CommitAsync(ct);
 
                 var message = $"{company.Name}: {assets.Count(a => a.IsConnectable)} asset, {passwords.Count} credenziali, {ipam.ByAsset.Values.Sum(v => v.Count)} IP dall'IPAM"
-                              + string.Concat(new[] { ipamError, relationsError }.OfType<string>().Select(e => " — " + e));
+                              + string.Concat(new[] { ipamError, relationsError, flagError }.OfType<string>().Select(e => " — " + e));
                 await audit.WriteAsync(new AuditEntry("sync.company", requestedBy, CompanyName: company.Name, Details: message), cancellationToken: ct);
                 return new SyncResult(true, message);
             }
@@ -292,6 +304,40 @@ public sealed class SyncService(
         {
             _running.Release();
         }
+    }
+
+    internal sealed record FlagData(IReadOnlyList<HuduFlagType> Types, IReadOnlyList<HuduCompanyFlag> Flags);
+
+    /// <summary>
+    /// Flag dei clienti e loro tipi. Se Hudu non risponde (o è più vecchio della 2.40, senza questa API)
+    /// restano quelli in cache: un avviso su un cliente non deve sparire per un errore di rete.
+    /// </summary>
+    private async Task<(FlagData? Flags, string? Error)> ReadFlagsAsync(HuduClient hudu, int? companyId, CancellationToken ct)
+    {
+        try
+        {
+            return (new FlagData(await hudu.GetFlagTypesAsync(ct), await hudu.GetCompanyFlagsAsync(ct, companyId)), null);
+        }
+        catch (HuduException ex)
+        {
+            logger.LogWarning(ex, "Flag dei clienti non letti da Hudu, restano quelli in cache");
+            return (null, "Flag dei clienti non letti: " + ex.Message);
+        }
+    }
+
+    private static async Task ReplaceFlagsAsync(AppDbContext db, FlagData data, int? companyId, CancellationToken ct)
+    {
+        await db.FlagTypes.ExecuteDeleteAsync(ct);
+        db.FlagTypes.AddRange(data.Types.DistinctBy(t => t.Id).Select(t => new CachedFlagType { Id = t.Id, Name = t.Name, Color = t.Color }));
+        await (companyId is { } id ? db.CompanyFlags.Where(f => f.CompanyId == id) : db.CompanyFlags).ExecuteDeleteAsync(ct);
+        db.CompanyFlags.AddRange(data.Flags.DistinctBy(f => f.Id).Select(f => new CachedCompanyFlag
+        {
+            Id = f.Id,
+            CompanyId = f.CompanyId,
+            FlagTypeId = f.FlagTypeId,
+            Description = f.Description,
+            CreatedAt = f.CreatedAt,
+        }));
     }
 
     /// <summary>

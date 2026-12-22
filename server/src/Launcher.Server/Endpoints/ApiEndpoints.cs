@@ -15,14 +15,15 @@ using Microsoft.EntityFrameworkCore;
 namespace Launcher.Server.Endpoints;
 
 /// <summary>Richiesta di connessione; Mode "direct" = senza jump host RustDesk.</summary>
-public sealed record ConnectRequest(int AssetId, string Key, string? Mode = null);
+/// <param name="ConfirmedFlags">Flag di Hudu sul cliente che il tecnico ha confermato di aver letto.</param>
+public sealed record ConnectRequest(int AssetId, string Key, string? Mode = null, int[]? ConfirmedFlags = null);
 
 public sealed record ConnectResponse(string Url);
 
 public sealed record RedeemRequest(string Ticket);
 
 /// <summary>Asset da preparare per l'uso senza rete (cache d'emergenza nel Launcher).</summary>
-public sealed record OfflineRequest(int[]? AssetIds);
+public sealed record OfflineRequest(int[]? AssetIds, int[]? ConfirmedFlags = null);
 
 /// <summary>Pacchetto offline: connessioni dirette con le credenziali, valide per pochi minuti.</summary>
 public sealed record OfflineBundleResponse(int ValidSeconds, IReadOnlyList<RedeemResponse> Connections);
@@ -235,8 +236,15 @@ public static class ApiEndpoints
             return LocalAccessDenied();
         }
 
+        // Avvisi del cliente da confermare (flag di Hudu scelti dagli admin): senza conferma niente biglietto.
+        if (!CompanyAlerts.Confirmed(asset.Alerts, request.ConfirmedFlags))
+        {
+            return AlertsToConfirm([asset]);
+        }
+
         var token = await tickets.CreateAsync(email, asset.Asset.Id, connection.Key, http.Connection.RemoteIpAddress?.ToString(), method, direct, ct);
-        var notes = new[] { direct ? DirectNote : null, method == LauncherClaims.MethodLocal ? LocalTicketNote : null }.OfType<string>().ToList();
+        var notes = new[] { direct ? DirectNote : null, method == LauncherClaims.MethodLocal ? LocalTicketNote : null, ConfirmedNote([asset]) }
+            .OfType<string>().ToList();
         await audit.WriteAsync(new AuditEntry("ticket.create", email, CompanyName: asset.CompanyName, AssetId: asset.Asset.Id,
             AssetName: asset.Asset.Name, Target: Describe(connection, direct),
             Details: notes.Count == 0 ? null : string.Join("; ", notes)), http, ct);
@@ -287,6 +295,7 @@ public static class ApiEndpoints
         }
 
         var names = new List<string>();
+        var resolved = new List<ResolvedAsset>();
         foreach (var id in ids)
         {
             var asset = await inventory.GetAssetAsync(id, email, ct);
@@ -294,6 +303,8 @@ public static class ApiEndpoints
             {
                 return Results.NotFound();
             }
+
+            resolved.Add(asset);
 
             if (!asset.Connections.Any(c => c.CanConnectDirect))
             {
@@ -303,13 +314,57 @@ public static class ApiEndpoints
             names.Add($"{asset.Asset.Name} ({asset.CompanyName})");
         }
 
+        // Le connessioni offline si aprono poi senza il portale: gli avvisi si confermano adesso.
+        if (resolved.Any(a => !CompanyAlerts.Confirmed(a.Alerts, request.ConfirmedFlags)))
+        {
+            return AlertsToConfirm(resolved);
+        }
+
         var token = await tickets.CreateAsync(email, 0, "offline", http.Connection.RemoteIpAddress?.ToString(), method, direct: true, ct, ids);
         await audit.WriteAsync(new AuditEntry("offline.prepare", email,
             Details: $"{ids.Count} asset per {settings.Portal.OfflineMinutes} min: {string.Join(", ", names)}"
-                     + (method == LauncherClaims.MethodLocal ? "; " + LocalTicketNote : "")), http, ct);
+                     + (method == LauncherClaims.MethodLocal ? "; " + LocalTicketNote : "")
+                     + (ConfirmedNote(resolved) is { } confirmed ? "; " + confirmed : "")), http, ct);
         return Results.Ok(new ConnectResponse(BuildLaunchUrl(token, $"{http.Request.Scheme}://{http.Request.Host}", method, "offline")));
     }
     private const string DirectNote = "connessione diretta";
+
+    /// <summary>
+    /// Risposta 409 con gli avvisi da confermare: il portale li mostra e ripete la richiesta con i flag
+    /// confermati. Solo clienti che l'utente vede già (gli asset sono stati letti con il suo accesso).
+    /// </summary>
+    private static IResult AlertsToConfirm(IEnumerable<ResolvedAsset> assets)
+    {
+        var companies = assets
+            .Where(a => CompanyAlerts.ToConfirm(a.Alerts).Count > 0)
+            .DistinctBy(a => a.Asset.CompanyId)
+            .Select(a => new
+            {
+                company = a.CompanyName,
+                alerts = CompanyAlerts.ToConfirm(a.Alerts).Select(f => new
+                {
+                    id = f.FlagId,
+                    type = f.TypeName,
+                    description = f.Description,
+                    createdAt = f.CreatedAt,
+                }),
+            })
+            .ToList();
+        return Results.Problem(
+            "Il cliente ha un avviso da leggere e confermare prima di collegarsi.",
+            statusCode: StatusCodes.Status409Conflict,
+            extensions: new Dictionary<string, object?> { ["confirm"] = companies });
+    }
+
+    /// <summary>Nota per il registro: quali avvisi sono stati confermati.</summary>
+    private static string? ConfirmedNote(IEnumerable<ResolvedAsset> assets)
+    {
+        var confirmed = assets.SelectMany(a => CompanyAlerts.ToConfirm(a.Alerts).Select(f => (a.CompanyName, f)))
+            .DistinctBy(x => x.f.FlagId)
+            .Select(x => $"{x.f.TypeName} ({x.CompanyName})" + (x.f.Description is { } d ? ": " + (d.Length > 120 ? d[..120] + "…" : d) : ""))
+            .ToList();
+        return confirmed.Count == 0 ? null : "avviso confermato: " + string.Join("; ", confirmed);
+    }
 
     /// <summary>
     /// Link per il Launcher: il biglietto, l'indirizzo del portale (il Launcher lo propone al primo avvio)

@@ -22,6 +22,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : Ident
 
     public DbSet<CachedCompany> Companies => Set<CachedCompany>();
     public DbSet<CachedLayout> Layouts => Set<CachedLayout>();
+    public DbSet<CachedFlagType> FlagTypes => Set<CachedFlagType>();
+    public DbSet<CachedCompanyFlag> CompanyFlags => Set<CachedCompanyFlag>();
     public DbSet<CachedAsset> Assets => Set<CachedAsset>();
     public DbSet<CachedPassword> Passwords => Set<CachedPassword>();
     public DbSet<CachedPeer> Peers => Set<CachedPeer>();
@@ -81,6 +83,12 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : Ident
             e.HasIndex(x => x.Name);
         });
         builder.Entity<CachedLayout>().Property(x => x.Id).ValueGeneratedNever();
+        builder.Entity<CachedFlagType>().Property(x => x.Id).ValueGeneratedNever();
+        builder.Entity<CachedCompanyFlag>(e =>
+        {
+            e.Property(x => x.Id).ValueGeneratedNever();
+            e.HasIndex(x => x.CompanyId);
+        });
         builder.Entity<CachedAsset>(e =>
         {
             e.Property(x => x.Id).ValueGeneratedNever();
