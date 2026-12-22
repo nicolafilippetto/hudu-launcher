@@ -4,8 +4,9 @@ using Microsoft.EntityFrameworkCore;
 namespace Launcher.Server.Inventory;
 
 /// <summary>
-/// Elenchi di clienti dei gruppi gestiti da una delega. Principio: ciò che la delega nasconde non si riapre
-/// smontandola; torna visibile solo con una scelta esplicita nella pagina del gruppo.
+/// Elenchi di clienti dei gruppi gestiti da una delega. I clienti fuori dalla delega seguono solo questi
+/// elenchi. Se però un gruppo esce dalla delega, o la delega si elimina, ciò che era limitato non si riapre
+/// in blocco: esce dall'elenco e torna visibile solo con una scelta esplicita nella pagina del gruppo.
 /// Le modifiche restano nel contesto: le salva chi chiama, insieme al resto.
 /// </summary>
 public static class DelegationLists

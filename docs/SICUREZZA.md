@@ -54,9 +54,10 @@ server (se la licenza lo consente), rotazione periodica, alert sugli accessi API
   nemmeno il gruppo predefinito, dove finiscono i nuovi utenti. Il filtro è lo stesso dei gruppi
   (`AccessService`): un asset escluso risponde come inesistente ovunque, anche al riscatto di un biglietto
   già emesso; un cliente nascosto senza asset scelti non mostra nemmeno il nome. Il gateway del cliente non
-  si modifica da un gruppo gestito. Smontare una delega **non riapre** nulla: togliere un cliente lo nasconde ai gruppi
-  gestiti; togliere un gruppo o eliminare la delega toglie dagli elenchi i clienti che limitava. Si riaprono
-  solo dalla pagina del gruppo. I clienti nuovi di Hudu, se l'amministratore lo attiva, entrano con gli asset
+  si modifica da un gruppo gestito. I clienti fuori dalla delega seguono solo gli elenchi dei gruppi: toglierne uno lo
+  mostra **per intero** a chi lo ha in elenco (il portale chiede conferma e la pagina indica quali gruppi);
+  *Nascondi ai gruppi* lo toglie anche dagli elenchi. Togliere un gruppo o eliminare la delega **non riapre**
+  nulla: i clienti che limitava escono dagli elenchi dei gruppi. I clienti nuovi di Hudu, se l'amministratore lo attiva, entrano con gli asset
   nascosti nella stessa transazione della sincronizzazione; quelli tolti non rientrano. Tutto è nel registro (`delegation.*`, `visibility.update`). Limiti: le connessioni già preparate nella cache
   offline di un Launcher restano fino alla scadenza, e la delega **non isola la rete**: con una credenziale
   valida su più server, da un asset visibile si possono raggiungere gli altri. Usare credenziali dedicate.
@@ -276,7 +277,7 @@ server (se la licenza lo consente), rotazione periodica, alert sugli accessi API
 | SAST multi-linguaggio e segreti | Semgrep 1.182 (regole C#, JavaScript, OWASP Top 10, segreti, Dockerfile, GitHub Actions) | 6 segnalazioni: 4 corrette (attesa sugli aggiornamenti Dependabot), 2 falsi positivi motivati nel codice → **0 aperte** |
 | Dipendenze | `dotnet list package --vulnerable` + Dependabot | Nessuna libreria vulnerabile |
 | DAST | OWASP ZAP 2.16.1, scansione attiva **con sessione da amministratore**, in modalità produzione | 1 difetto reale: il pulsante Esci non inviava il token antiforgery (logout in errore, nessun rischio CSRF perché la richiesta veniva rifiutata) → **corretto e coperto da test**. Altri avvisi analizzati: falsi positivi ("XSLT" dal testo "Microsoft 365") o comportamenti voluti (IP dei clienti mostrati ai tecnici autenticati) |
-| Test automatici | 228 test server, 174 Launcher | Includono: credenziali personali (spente di default e bloccate se spente, ciclo portale → Launcher → portale, eliminazione e pulizia dagli asset, nessun nome di clienti fuori dal gruppo, file cifrato rifiutato con chiave o utente diversi o se modificato), visibilità dei clienti per gruppo (consentiti e negati, anche al riscatto e offline) e permessi di modifica, deleghe di visibilità (asset forzati per ID, responsabile fuori dal proprio perimetro, biglietto già emesso), biglietti rubati/scaduti/riusati, token di altro tenant o senza scope, utenti in attesa o bloccati, asserzione del certificato, solo lettura verso Hudu, antiforgery, ruoli, autorizzazioni dell'accesso web (scadute, di altro utente, credenziali non proposte), versione minima del Launcher, firme del feed degli aggiornamenti (ECDSA e ML-DSA, anche con la seconda tolta), nomi di file non ammessi nel download |
+| Test automatici | 229 test server, 174 Launcher | Includono: credenziali personali (spente di default e bloccate se spente, ciclo portale → Launcher → portale, eliminazione e pulizia dagli asset, nessun nome di clienti fuori dal gruppo, file cifrato rifiutato con chiave o utente diversi o se modificato), visibilità dei clienti per gruppo (consentiti e negati, anche al riscatto e offline) e permessi di modifica, deleghe di visibilità (asset forzati per ID, responsabile fuori dal proprio perimetro, biglietto già emesso), biglietti rubati/scaduti/riusati, token di altro tenant o senza scope, utenti in attesa o bloccati, asserzione del certificato, solo lettura verso Hudu, antiforgery, ruoli, autorizzazioni dell'accesso web (scadute, di altro utente, credenziali non proposte), versione minima del Launcher, firme del feed degli aggiornamenti (ECDSA e ML-DSA, anche con la seconda tolta), nomi di file non ammessi nel download |
 
 In CI (GitHub Actions) girano a ogni modifica, e ogni settimana anche senza modifiche:
 
