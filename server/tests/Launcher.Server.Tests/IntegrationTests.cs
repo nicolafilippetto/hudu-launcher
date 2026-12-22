@@ -81,6 +81,9 @@ public class LauncherFactory : WebApplicationFactory<Program>
                 o.TokenValidationParameters.ValidIssuers = [$"https://login.microsoftonline.com/{TenantId}/v2.0"];
                 o.TokenValidationParameters.ValidAudiences = [$"api://{ClientId}"];
             });
+            // Login 365: solo l'indirizzo a cui si viene mandati, senza scaricare i metadati di Microsoft.
+            services.Configure<Microsoft.AspNetCore.Authentication.OpenIdConnect.OpenIdConnectOptions>(AuthSchemes.Entra, o =>
+                o.Configuration = new OpenIdConnectConfiguration { AuthorizationEndpoint = "https://login.test/authorize" });
             services.AddSingleton<Microsoft.AspNetCore.Hosting.IStartupFilter, TestSignInStartupFilter>();
         });
     }
@@ -374,6 +377,12 @@ public class LauncherFactory : WebApplicationFactory<Program>
                     identity.AddClaim(new System.Security.Claims.Claim(LauncherClaims.ValidatedAt, DateTimeOffset.UtcNow.AddMinutes(-2).ToUnixTimeSeconds().ToString(System.Globalization.CultureInfo.InvariantCulture)));
                 }
 
+                if (int.TryParse(http.Request.Query["confirmed"], System.Globalization.CultureInfo.InvariantCulture, out var minutesAgo))
+                {
+                    // Identità confermata da questi minuti (senza, le operazioni delicate la chiedono).
+                    IdentityConfirmation.Set(principal, DateTimeOffset.UtcNow.AddMinutes(-minutesAgo));
+                }
+
                 await http.SignInAsync(AuthSchemes.Portal, principal);
             });
             next(app);
@@ -386,11 +395,12 @@ public class LauncherFactory : WebApplicationFactory<Program>
 [Collection("Server")]
 public sealed partial class IntegrationTests(LauncherFactory factory) : IClassFixture<LauncherFactory>
 {
-    private async Task<HttpClient> SignedInClientAsync(string email, string method = LauncherClaims.MethodEntra, bool stale = false)
+    /// <param name="confirmed">Minuti dall'ultima conferma d'identità (null = mai confermata).</param>
+    private async Task<HttpClient> SignedInClientAsync(string email, string method = LauncherClaims.MethodEntra, bool stale = false, int? confirmed = null)
     {
         await factory.SeedAsync();
         var client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false, HandleCookies = true, BaseAddress = new Uri("https://localhost") });
-        var response = await client.GetAsync(new Uri($"/test-signin?email={email}&method={method}{(stale ? "&stale=1" : "")}", UriKind.Relative), TestContext.Current.CancellationToken);
+        var response = await client.GetAsync(new Uri($"/test-signin?email={email}&method={method}{(stale ? "&stale=1" : "")}{(confirmed is null ? "" : $"&confirmed={confirmed}")}", UriKind.Relative), TestContext.Current.CancellationToken);
         response.EnsureSuccessStatusCode();
         return client;
     }
@@ -1375,7 +1385,7 @@ public sealed partial class IntegrationTests(LauncherFactory factory) : IClassFi
     [Fact]
     public async Task Break_glass_accounts_always_need_a_strong_password()
     {
-        var client = await SignedInClientAsync("capo@example.com");
+        var client = await SignedInClientAsync("capo@example.com", confirmed: 0);
         var page = await client.GetStringAsync(new Uri("/Admin/Admins", UriKind.Relative), TestContext.Current.CancellationToken);
         Assert.Contains("Accessi di emergenza", page, StringComparison.Ordinal);
         var token = TokenRegex().Match(page).Groups[1].Value;
@@ -1497,7 +1507,7 @@ public sealed partial class IntegrationTests(LauncherFactory factory) : IClassFi
         var denied = await technician.GetAsync(new Uri("/Admin/Users", UriKind.Relative), TestContext.Current.CancellationToken);
         Assert.Contains("AccessDenied", denied.Headers.Location!.ToString(), StringComparison.Ordinal);
 
-        var admin = await SignedInClientAsync("capo@example.com");
+        var admin = await SignedInClientAsync("capo@example.com", confirmed: 0);
         var page = await admin.GetStringAsync(new Uri("/Admin/Users", UriKind.Relative), TestContext.Current.CancellationToken);
         Assert.Contains("attesa@example.com", page, StringComparison.Ordinal);
         var token = TokenRegex().Match(page).Groups[1].Value;
@@ -1543,7 +1553,7 @@ public sealed partial class IntegrationTests(LauncherFactory factory) : IClassFi
     public async Task Certificate_replaces_the_client_secret_when_redeeming_the_code()
     {
         await factory.SeedAsync();
-        var admin = await SignedInClientAsync("capo@example.com");
+        var admin = await SignedInClientAsync("capo@example.com", confirmed: 0);
         var page = await admin.GetStringAsync(new Uri("/Admin/Settings", UriKind.Relative), TestContext.Current.CancellationToken);
         var token = TokenRegex().Match(page).Groups[1].Value;
         var generate = await admin.PostAsync(new Uri("/Admin/Settings?handler=GenerateCertificate", UriKind.Relative),

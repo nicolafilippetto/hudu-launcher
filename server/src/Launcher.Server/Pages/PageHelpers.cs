@@ -3,6 +3,7 @@ using Launcher.Server.Data;
 using Launcher.Server.Inventory;
 using Launcher.Server.Security;
 using Launcher.Server.Settings;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 
 namespace Launcher.Server.Pages;
@@ -11,6 +12,16 @@ namespace Launcher.Server.Pages;
 public abstract class LauncherPageModel : PageModel
 {
     public string Email => User.GetEmail() ?? "";
+
+    /// <summary>Identità confermata da poco: si possono fare le operazioni delicate (<see cref="IdentityConfirmation"/>).</summary>
+    public bool IdentityConfirmed => IdentityConfirmation.IsValid(User, DateTimeOffset.UtcNow, IdentityConfirmation.PageMargin);
+
+    /// <summary>Pagina per confermare l'identità e tornare qui, con gli stessi filtri e al riquadro indicato.</summary>
+    public string ConfirmUrl(string? anchor = null)
+    {
+        var query = QueryString.Create(Request.Query.Where(q => !string.Equals(q.Key, "handler", StringComparison.OrdinalIgnoreCase)));
+        return Url.Page("/Admin/Confirm", new { returnUrl = $"{Request.Path}{query}{(anchor is null ? "" : "#" + anchor)}" })!;
+    }
 
     [Microsoft.AspNetCore.Mvc.TempData]
     public string? Flash { get; set; }

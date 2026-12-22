@@ -3,9 +3,9 @@ using System.Collections.Concurrent;
 namespace Launcher.Server.Audit;
 
 /// <summary>
-/// Le richieste respinte dai limiti non devono scrivere una riga ciascuna nel registro (sarebbe un modo per
-/// gonfiare il database senza autenticazione): per ogni indirizzo e percorso si scrive la prima della
-/// finestra, con il numero delle respinte nella finestra precedente.
+/// Le richieste respinte dai limiti, o di chi non si è autenticato, non devono scrivere una riga ciascuna nel
+/// registro (sarebbe un modo per gonfiare il database da fuori): per ogni indirizzo e percorso si scrive la
+/// prima della finestra, con il numero delle respinte nella finestra precedente.
 /// </summary>
 public sealed class AuditThrottle(TimeProvider time)
 {

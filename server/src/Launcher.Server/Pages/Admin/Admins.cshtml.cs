@@ -9,6 +9,8 @@ namespace Launcher.Server.Pages.Admin;
 
 public sealed record AdminRow(AdminEntry Entry, IdentityUser? Local, bool LockedOut);
 
+/// <summary>Accessi di emergenza: ogni modifica chiede la conferma d'identità.</summary>
+[RequiresConfirmation]
 public sealed class AdminsModel(AppDbContext db, UserManager<IdentityUser> users, AuditService audit) : LauncherPageModel
 {
     public IReadOnlyList<AdminRow> Admins { get; private set; } = [];

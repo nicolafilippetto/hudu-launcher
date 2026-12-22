@@ -4,11 +4,24 @@
     ViewData["Title"] = "Impostazioni";
     ViewData["AdminSection"] = "settings";
     string SecretHint(string key) => Model.HasSecret(key) ? "•••••••• (impostato, lascia vuoto per non cambiarlo)" : "non impostato";
+    var locked = !Model.IdentityConfirmed;
+    // Le sezioni delicate restano in sola lettura finché l'identità non è confermata.
+    void SaveButton(string section)
+    {
+        if (locked)
+        {
+            <a class="btn btn-primary" href="@Model.ConfirmUrl(section)"><svg><use href="#i-shield" /></svg>Conferma identità per modificare</a>
+        }
+        else
+        {
+            <button class="btn btn-primary" type="submit">Salva</button>
+        }
+    }
 }
 <div class="page-head">
     <div>
         <h1>Impostazioni</h1>
-        <p class="muted">I segreti sono cifrati nel database e non vengono mai mostrati di nuovo.</p>
+        <p class="muted">I segreti sono cifrati nel database e non vengono mai mostrati di nuovo. Le sezioni con chiavi o regole di accesso chiedono di confermare la tua identità.</p>
     </div>
 </div>
 
@@ -20,14 +33,16 @@
         comunque attivare "Assegnazione utente obbligatoria" e l'Accesso condizionale sull'app.
     </p>
     <form method="post" asp-page-handler="Entra" class="grid grid-3">
+        <fieldset class="fieldset-plain" disabled="@locked">
         <label class="field"><span>ID tenant</span><input class="input mono" name="tenantId" value="@Model.Entra.TenantId" placeholder="00000000-0000-0000-0000-000000000000" autocomplete="off" /></label>
         <label class="field"><span>ID applicazione (client)</span><input class="input mono" name="clientId" value="@Model.Entra.ClientId" placeholder="00000000-0000-0000-0000-000000000000" autocomplete="off" /></label>
         @if (!Model.Entra.UsesCertificate)
         {
             <label class="field"><span>Segreto client (in alternativa al certificato)</span><input class="input mono" type="password" name="clientSecret" placeholder="@SecretHint(SettingKeys.EntraClientSecret)" autocomplete="new-password" /></label>
         }
+        </fieldset>
         <div class="actions span-all">
-            <button class="btn btn-primary" type="submit">Salva</button>
+            @{ SaveButton("entra"); }
             <button class="btn btn-secondary" type="submit" asp-page-handler="TestEntra">Prova</button>
         </div>
     </form>
@@ -63,17 +78,17 @@
             </ol>
             <div class="actions">
                 <form method="post" asp-page-handler="DiscardCertificate" class="inline" data-confirm="Scartare il nuovo certificato?">
-                    <button class="btn btn-ghost btn-sm" type="submit">Scarta</button>
+                    <button class="btn btn-ghost btn-sm" type="submit" disabled="@locked">Scarta</button>
                 </form>
                 <form method="post" asp-page-handler="ActivateCertificate" class="inline">
-                    <button class="btn btn-primary btn-sm" type="submit">Prova e attiva</button>
+                    <button class="btn btn-primary btn-sm" type="submit" disabled="@locked">Prova e attiva</button>
                 </form>
             </div>
         }
         else
         {
             <form method="post" asp-page-handler="GenerateCertificate" class="inline">
-                <button class="btn btn-secondary btn-sm" type="submit">@(Model.Certificate is null ? "Genera certificato" : "Genera un nuovo certificato (rinnovo)")</button>
+                <button class="btn btn-secondary btn-sm" type="submit" disabled="@locked">@(Model.Certificate is null ? "Genera certificato" : "Genera un nuovo certificato (rinnovo)")</button>
             </form>
         }
     </div>
@@ -86,14 +101,16 @@
 
 <section class="card" id="hudu">
     <h2 class="card-title"><svg><use href="#i-layers" /></svg>Hudu</h2>
-    <p class="muted small">Chiave API con accesso alle password (servono al momento della connessione). Se Hudu lo consente, limitala all'IP pubblico di questo server.</p>
+    <p class="muted small">Chiave API con accesso alle password (servono al momento della connessione). Se Hudu lo consente, limitala all'IP pubblico di questo server. Se cambi l'indirizzo va riscritta anche la chiave.</p>
     <form method="post" asp-page-handler="Hudu" class="grid grid-2">
+        <fieldset class="fieldset-plain" disabled="@locked">
         <label class="field"><span>Indirizzo</span><input class="input" name="baseUrl" value="@Model.Hudu.BaseUrl" placeholder="https://azienda.huducloud.com" autocomplete="off" /></label>
         <label class="field"><span>Chiave API</span><input class="input mono" type="password" name="apiKey" placeholder="@SecretHint(SettingKeys.HuduApiKey)" autocomplete="new-password" /></label>
         <label class="field"><span>Sincronizza ogni (minuti)</span><input class="input" type="number" min="5" max="1440" name="syncMinutes" value="@Model.Hudu.SyncMinutes" /></label>
         <label class="field"><span>Elementi per pagina API</span><input class="input" type="number" min="25" max="1000" name="pageSize" value="@Model.Hudu.PageSize" /></label>
+        </fieldset>
         <div class="actions span-all">
-            <button class="btn btn-primary" type="submit">Salva</button>
+            @{ SaveButton("hudu"); }
             <button class="btn btn-secondary" type="submit" asp-page-handler="TestHudu">Prova</button>
         </div>
     </form>
@@ -200,6 +217,7 @@
         il portale mostra solo la connessione diretta (dal cliente o in VPN) e nasconde gateway e rubrica.
     </p>
     <form method="post" asp-page-handler="RustDesk" class="grid grid-2">
+        <fieldset class="fieldset-plain" disabled="@locked">
         <label class="check span-all">
             <input type="checkbox" name="enabled" value="true" checked="@Model.RustDesk.Enabled" />
             <span>
@@ -218,8 +236,9 @@
         </label>
         <label class="check span-all"><input type="checkbox" name="clearToken" value="true" /><span>Cancella il token API salvato</span></label>
         <label class="check span-all"><input type="checkbox" name="clearPassword" value="true" /><span>Cancella la password di connessione salvata</span></label>
+        </fieldset>
         <div class="actions span-all">
-            <button class="btn btn-primary" type="submit">Salva</button>
+            @{ SaveButton("rustdesk"); }
             <button class="btn btn-secondary" type="submit" asp-page-handler="TestRustDesk">Prova</button>
         </div>
     </form>
@@ -251,6 +270,7 @@
 <section class="card" id="portal">
     <h2 class="card-title"><svg><use href="#i-settings" /></svg>Portale</h2>
     <form method="post" asp-page-handler="Portal" class="grid grid-2">
+        <fieldset class="fieldset-plain" disabled="@locked">
         <label class="field"><span>Nome del portale</span><input class="input" name="name" value="@Model.Portal.Name" maxlength="60" /></label>
         <label class="field"><span>Fuso orario</span><input class="input" name="timeZone" value="@Model.Portal.TimeZone" /></label>
         <label class="field"><span>Durata sessione (ore)</span><input class="input" type="number" min="1" max="24" name="sessionHours" value="@Model.Portal.SessionHours" /></label>
@@ -277,6 +297,7 @@
                 e il Launcher non verifica l'identità con 365. Ogni uso è registrato come "senza 365". Consigliato solo per emergenze o prove.</small>
             </span>
         </label>
-        <div class="actions span-all"><button class="btn btn-primary" type="submit">Salva</button></div>
+        </fieldset>
+        <div class="actions span-all">@{ SaveButton("portal"); }</div>
     </form>
 </section>

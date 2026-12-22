@@ -32,6 +32,7 @@ Alla fine la registrazione deve avere:
 | API permissions | Hudu Launcher (Delegated) | `Launcher.Connect` |
 | API permissions | Consenso | *Granted for <tenant>* su tutte e quattro |
 | Manifest | `accessTokenAcceptedVersion` | `2` |
+| Token configuration | Attestazione facoltativa (token ID) | `auth_time` |
 | Certificates & secrets | Credenziale | Certificato generato dal portale (o, all'inizio, un segreto) |
 | Enterprise applications | Assignment required | **Yes**, con il gruppo dei tecnici |
 
@@ -113,10 +114,15 @@ Risultato atteso in *Configured permissions*: quattro righe, tutte con *Granted 
 *Other permissions granted* resta vuota. L'avviso arancione sul consenso a livello di tenant si può
 ignorare: il nuovo consenso contiene già tutti i permessi necessari.
 
-## 5. Manifest
+## 5. Manifest e token
 
 **Manifest** → impostare `"accessTokenAcceptedVersion": 2` (se è `null`) → **Save**. I token del
 Launcher useranno il formato v2, quello consigliato.
+
+**Token configuration → Add optional claim → ID →** spuntare `auth_time` → **Add**. Dice al portale quando
+l'utente ha inserito davvero le credenziali: serve alla conferma d'identità richiesta agli amministratori prima di
+cambiare chiavi, accessi di emergenza e utenti. Senza, la conferma funziona lo stesso, ma il portale non può
+verificare che Microsoft abbia richiesto le credenziali (la pagina di stato dell'amministrazione lo ricorda).
 
 ## 6. Credenziale del portale: certificato
 
@@ -175,5 +181,6 @@ Consigliato anche un criterio a livello di tenant che blocca il *device code flo
 | `AADSTS50105` (utente non assegnato) | *Assignment required* attivo e utente fuori dal gruppo | Passo 7 |
 | `AADSTS700016` / `AADSTS90002` | `<client-id>` o `<tenant-id>` errati nel portale | Copiarli di nuovo dalla pagina **Overview** |
 | `AADSTS700027` / `AADSTS7000215` | Certificato non caricato in Entra (o segreto scaduto/errato) | Passo 6; **Prova e attiva** indica l'errore preciso |
+| *Conferma non riuscita* nel portale | Con `auth_time`, Microsoft dichiara un accesso non recente (credenziali non reinserite o annullate) | Riprovare completando l'accesso; intanto si può usare l'accesso di emergenza |
 | *Richiesta di accesso registrata* nel portale | Primo accesso dell'utente | Approvarlo in **Amministrazione → Utenti** |
 | Il Launcher chiede sempre l'account | Broker di Windows non disponibile o URI del broker mancante | Passo 2 (URI `ms-appx-web://…`), PC aggiunto a Entra |

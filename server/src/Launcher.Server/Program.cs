@@ -332,10 +332,17 @@ else if (!app.Environment.IsDevelopment())
     {
         if (!http.Request.IsHttps && !http.Request.Path.StartsWithSegments("/healthz"))
         {
+            // L'indirizzo del proxy (di solito interno) serve a chi installa: solo nel log del server, non nella risposta.
+            if (http.RequestServices.GetRequiredService<AuditThrottle>().ShouldWrite($"https|{http.Connection.RemoteIpAddress}", out _))
+            {
+                app.Logger.LogWarning("Richiesta non HTTPS rifiutata, arrivata da {Address}: se è il proxy, verificare che invii X-Forwarded-Proto e che il suo indirizzo sia in Launcher__TrustedProxies.",
+                    http.Connection.RemoteIpAddress);
+            }
+
             http.Response.StatusCode = StatusCodes.Status400BadRequest;
             await http.Response.WriteAsync(
                 "Il portale va raggiunto in HTTPS tramite il proxy. Verificare che il proxy invii X-Forwarded-Proto " +
-                $"e che il suo indirizzo ({http.Connection.RemoteIpAddress}) sia in Launcher__TrustedProxies.");
+                "e che il suo indirizzo (scritto nel log del portale) sia in Launcher__TrustedProxies.");
             return;
         }
 

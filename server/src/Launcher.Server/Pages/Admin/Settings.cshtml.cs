@@ -9,6 +9,15 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Launcher.Server.Pages.Admin;
 
+/// <summary>
+/// Le sezioni con chiavi o regole di accesso (Microsoft 365, Hudu, RustDesk, Portale) chiedono la conferma
+/// d'identità; restano libere quelle senza effetti sulla sicurezza e le prove, che usano solo i valori salvati.
+/// </summary>
+[RequiresConfirmation(Except =
+[
+    "Flags", "Personal", "Rdp", "RdpReset", "Web", "WebReset", "Terminal",
+    "TestHudu", "TestRustDesk", "TestEntra",
+])]
 public sealed class SettingsModel(SettingsService settings, AppDbContext db, AuditService audit, IServiceProvider services, IHttpClientFactory httpFactory, IHostEnvironment environment, TimeProvider time) : LauncherPageModel
 {
     public EntraCertificateInfo? Certificate => EntraCredential.Describe(settings.Entra.Certificate);
@@ -123,6 +132,12 @@ public sealed class SettingsModel(SettingsService settings, AppDbContext db, Aud
             {
                 return Error(ex.Message, "hudu");
             }
+
+            if (NeedsNewSecret(SettingKeys.HuduApiKey, settings.Hudu.BaseUrl, baseUrl, apiKey))
+            {
+                return Error("Impostazioni non salvate: hai cambiato il server di Hudu, quindi scrivi anche la chiave API. "
+                    + "Quella salvata vale solo per l'indirizzo precedente e non viene inviata altrove.", "hudu");
+            }
         }
 
         await SaveAsync(new Dictionary<string, string?>
@@ -147,6 +162,12 @@ public sealed class SettingsModel(SettingsService settings, AppDbContext db, Aud
         if (!string.IsNullOrWhiteSpace(apiUrl) && (!Uri.TryCreate(apiUrl.Trim(), UriKind.Absolute, out var uri) || uri.Scheme is not ("https" or "http")))
         {
             return Error("Indirizzo API di RustDesk non valido (es. https://rustdesk.azienda.it).", "rustdesk");
+        }
+
+        if (!string.IsNullOrWhiteSpace(apiUrl) && !clearToken && NeedsNewSecret(SettingKeys.RustDeskApiToken, settings.RustDesk.ApiUrl, apiUrl, apiToken))
+        {
+            return Error("Impostazioni non salvate: hai cambiato il server di RustDesk, quindi scrivi anche il token API (oppure cancellalo). "
+                + "Quello salvato vale solo per l'indirizzo precedente e non viene inviato altrove.", "rustdesk");
         }
 
         var values = new Dictionary<string, string?>
@@ -406,6 +427,10 @@ public sealed class SettingsModel(SettingsService settings, AppDbContext db, Aud
             return "risposta non valida";
         }
     }
+
+    /// <summary>true se c'è una chiave salvata per un altro server e il form non ne indica una nuova.</summary>
+    private bool NeedsNewSecret(string secretKey, string? savedAddress, string newAddress, string? newSecret) =>
+        string.IsNullOrWhiteSpace(newSecret) && settings.HasValue(secretKey) && !ServerAddress.IsSameServer(savedAddress, newAddress);
 
     private async Task SaveAsync(Dictionary<string, string?> values, string section, string? change = null)
     {

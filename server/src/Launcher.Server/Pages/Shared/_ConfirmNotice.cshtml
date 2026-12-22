@@ -1,0 +1,6 @@
+@model string
+@* Pagina in sola lettura finché l'identità non è confermata; il modello è l'indirizzo della conferma. *@
+<div class="alert alert-info confirm-notice">
+    <span><strong>Sola lettura.</strong> Per modificare serve una conferma della tua identità, che vale @IdentityConfirmation.Lifetime.TotalMinutes minuti.</span>
+    <a class="btn btn-primary btn-sm" href="@Model"><svg><use href="#i-shield" /></svg>Conferma identità</a>
+</div>

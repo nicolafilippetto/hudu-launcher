@@ -163,6 +163,8 @@ Ogni connessione, e ogni credenziale consegnata, finisce nel registro accessi de
   quella scelta, al clic su Accesso) e non si possono copiare né dal portale né dal Launcher.
 - Ogni nuovo utente Microsoft 365 va approvato da un amministratore; gli utenti sono riconosciuti
   dall'object ID di Entra, non dall'email, e bloccarli toglie l'accesso entro un minuto.
+- Per cambiare chiavi, accessi di emergenza e utenti un amministratore deve confermare la propria identità:
+  la sessione aperta non basta. La chiave di Hudu va riscritta se cambia l'indirizzo del server.
 - Le credenziali personali sono cifrate sul PC del tecnico (AES-256-GCM) con una chiave che il
   portale consegna solo al Launcher dello stesso utente, con un token Microsoft 365 valido: il file
   copiato da solo non si apre, e al portale non arriva nessuna password.

@@ -11,7 +11,9 @@ namespace Launcher.Server.Pages.Admin;
 /// <summary>
 /// Utenti Microsoft 365: chi entra per la prima volta resta in attesa finché un amministratore non
 /// lo approva. Bloccare o rimuovere toglie l'accesso entro un minuto, anche alle sessioni aperte.
+/// Dare accesso (approvare, cambiare ruolo) chiede la conferma d'identità; toglierlo no, così resta immediato.
 /// </summary>
+[RequiresConfirmation(Only = ["Approve", "SetAdmin"])]
 public sealed class UsersModel(AppDbContext db, AuditService audit, PersonalCredentialService personal) : LauncherPageModel
 {
     /// <summary>Valore del filtro per gruppo che mostra solo gli amministratori.</summary>

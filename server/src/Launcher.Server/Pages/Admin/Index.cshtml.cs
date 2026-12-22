@@ -70,6 +70,12 @@ public sealed class IndexModel(AppDbContext db, SettingsService settings, SyncSe
                 ? new ChecklistItem(false, "Credenziale Microsoft 365", "Segreto client: consigliato passare al certificato", "/Admin/Settings#entra")
                 : new ChecklistItem(certificate.NotAfter - DateTimeOffset.UtcNow > TimeSpan.FromDays(30), "Credenziale Microsoft 365",
                     $"Certificato, scade il {certificate.NotAfter:dd/MM/yyyy}", "/Admin/Settings#entra"));
+            if (User.HasClaim(c => c.Type == LauncherClaims.AuthTimeMissing))
+            {
+                Checklist.Add(new ChecklistItem(false, "Orario di accesso Microsoft 365",
+                    "In Entra aggiungi all'app l'attestazione facoltativa auth_time (Configurazione token → ID): così la conferma d'identità " +
+                    "prima delle operazioni delicate è garantita da Microsoft", null));
+            }
         }
 
         Checklist.Add(new ChecklistItem(settings.Hudu.IsConfigured, "Hudu",
