@@ -408,12 +408,25 @@ public static class ApiEndpoints
             return null;
         }
 
-        await audit.WriteAsync(new AuditEntry("launcher.outdated", "anonimo", Success: false,
-            Details: $"Launcher {version ?? "senza versione (precedente)"}, minimo {minimum}"), http, ct);
+        await RejectAnonymousAsync(http, audit, "launcher.outdated", $"Launcher {version ?? "senza versione (precedente)"}, minimo {minimum}", ct);
         return Results.Problem(
             $"Questo Launcher ({version ?? "versione vecchia"}) va aggiornato: il portale richiede almeno la versione {minimum}. " +
             "Accetta l'aggiornamento proposto dal Launcher oppure scaricalo dal portale (menu Launcher).",
             statusCode: StatusCodes.Status426UpgradeRequired);
+    }
+
+    /// <summary>
+    /// Richiesta respinta di chi non si è autenticato: una riga nel registro per indirizzo ogni 5 minuti, con il
+    /// conteggio delle altre, così da fuori non si può gonfiare il registro.
+    /// </summary>
+    private static async Task RejectAnonymousAsync(HttpContext http, AuditService audit, string action, string details, CancellationToken ct)
+    {
+        var throttle = http.RequestServices.GetRequiredService<AuditThrottle>();
+        if (throttle.ShouldWrite($"{action}|{http.Connection.RemoteIpAddress}", out var suppressed))
+        {
+            await audit.WriteAsync(new AuditEntry(action, "anonimo", Success: false,
+                Details: suppressed == 0 ? details : $"{details} (altre {suppressed} nei minuti precedenti)"), http, ct);
+        }
     }
 
     private static async Task<IResult> RedeemAsync(
@@ -514,7 +527,7 @@ public static class ApiEndpoints
         var grant = webLogins.Unprotect(request.Grant);
         if (grant is null)
         {
-            await audit.WriteAsync(new AuditEntry("web.login.reject", "anonimo", Success: false, Details: "Autorizzazione non valida o scaduta"), http, ct);
+            await RejectAnonymousAsync(http, audit, "web.login.reject", "Autorizzazione non valida o scaduta", ct);
             return Results.Problem("Autorizzazione scaduta: riapri la connessione dal portale.", statusCode: StatusCodes.Status403Forbidden);
         }
 
@@ -790,8 +803,16 @@ public static class ApiEndpoints
                 RedeemError.WrongClient => $"admin locale da un altro indirizzo (emesso per {redeemed.Ticket.ClientIp})",
                 _ => "inesistente",
             };
-            await audit.WriteAsync(new AuditEntry("ticket.reject", actor, Success: false, AssetId: redeemed?.Ticket.AssetId is > 0 ? redeemed.Ticket.AssetId : null,
-                Details: "Biglietto " + reason), http, ct);
+            if (tokenEmail is null && redeemed is null or { Error: RedeemError.NotFound })
+            {
+                await RejectAnonymousAsync(http, audit, "ticket.reject", "Biglietto " + reason, ct);
+            }
+            else
+            {
+                await audit.WriteAsync(new AuditEntry("ticket.reject", actor, Success: false, AssetId: redeemed?.Ticket.AssetId is > 0 ? redeemed.Ticket.AssetId : null,
+                    Details: "Biglietto " + reason), http, ct);
+            }
+
             return (null, redeemed?.Error == RedeemError.WrongUser && tokenEmail is null
                 ? Results.Unauthorized()
                 : Results.Problem("Biglietto non valido o scaduto: rilanciare la connessione dal portale.", statusCode: StatusCodes.Status403Forbidden));

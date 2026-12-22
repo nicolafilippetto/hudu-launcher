@@ -53,6 +53,8 @@ public sealed class LocalSignIn(UserManager<IdentityUser> users, SettingsService
         await http.SignOutAsync(AuthSchemes.MfaPending);
         var principal = PortalPrincipalFactory.Create(user.Email!, user.Email, LauncherClaims.MethodLocal, isAdmin: true);
         ((ClaimsIdentity)principal.Identity!).AddClaim(new Claim(LauncherClaims.SecurityStamp, await users.GetSecurityStampAsync(user)));
+        // Password e secondo fattore appena verificati: vale anche come conferma d'identità.
+        IdentityConfirmation.Set(principal, DateTimeOffset.UtcNow);
         await http.SignInAsync(AuthSchemes.Portal, principal, new AuthenticationProperties
         {
             IsPersistent = false,

@@ -7,6 +7,9 @@
 @functions {
     private static string Short(string objectId) => objectId.Length > 8 ? objectId[..8] + "…" : objectId;
 }
+@{
+    const string ConfirmHint = "Serve prima una conferma della tua identità";
+}
 <div class="page-head">
     <div>
         <h1>Utenti</h1>
@@ -39,7 +42,14 @@
                             <td class="small muted">@Format.Relative(user.FirstSeenAt)</td>
                             <td class="small muted mono">@user.LastIp</td>
                             <td class="row-actions">
-                                <button type="button" class="btn btn-primary btn-sm" data-open-dialog="approve-@user.Id">Approva…</button>
+                                @if (Model.IdentityConfirmed)
+                                {
+                                    <button type="button" class="btn btn-primary btn-sm" data-open-dialog="approve-@user.Id">Approva…</button>
+                                }
+                                else
+                                {
+                                    <a class="btn btn-primary btn-sm" href="@Model.ConfirmUrl()" title="@ConfirmHint">Approva…</a>
+                                }
                                 <form method="post" asp-page-handler="Block" class="inline" data-confirm="Rifiutare e bloccare @user.Email?">
                                     <input type="hidden" name="id" value="@user.Id" />
                                     <button class="btn btn-ghost btn-sm" type="submit">Rifiuta</button>
@@ -178,12 +188,19 @@
                                                     <button class="btn btn-secondary" type="submit">Cambia gruppo</button>
                                                 </form>
                                             }
+                                            @if (!Model.IdentityConfirmed)
+                                            {
+                                                <div><a class="btn btn-secondary btn-sm" href="@Model.ConfirmUrl()" title="@ConfirmHint"><svg><use href="#i-shield" /></svg>Conferma identità per cambiare il ruolo</a></div>
+                                            }
+                                            else
+                                            {
                                             <form method="post" asp-page-handler="SetAdmin"
                                                   data-confirm="@(user.IsAdmin ? $"Togliere i permessi di amministratore a {user.Email}? Tornerà tecnico nel gruppo predefinito." : $"Rendere {user.Email} amministratore? Vedrà e potrà fare tutto.")">
                                                 <input type="hidden" name="id" value="@user.Id" />
                                                 <input type="hidden" name="admin" value="@(user.IsAdmin ? "false" : "true")" />
                                                 <button class="btn btn-secondary btn-sm" type="submit">@(user.IsAdmin ? "Togli i permessi di amministratore" : "Rendi amministratore")</button>
                                             </form>
+                                            }
                                             <form method="post" asp-page-handler="Block" data-confirm="Bloccare @user.Email? Perde l'accesso entro un minuto.">
                                                 <input type="hidden" name="id" value="@user.Id" />
                                                 <button class="btn btn-ghost btn-sm" type="submit">Blocca</button>
@@ -219,10 +236,17 @@
                             <td><span title="Object ID @user.ObjectId">@user.Email</span></td>
                             <td class="small muted">@(user.DecidedAt is null ? "—" : Format.Relative(user.DecidedAt.Value))@(user.DecidedBy is null ? "" : $" da {user.DecidedBy}")</td>
                             <td class="row-actions">
-                                <form method="post" asp-page-handler="Approve" class="inline" data-confirm="Riattivare @user.Email come tecnico, nel gruppo di prima (o nel predefinito)?">
-                                    <input type="hidden" name="id" value="@user.Id" />
-                                    <button class="btn btn-secondary btn-sm" type="submit">Riattiva</button>
-                                </form>
+                                @if (Model.IdentityConfirmed)
+                                {
+                                    <form method="post" asp-page-handler="Approve" class="inline" data-confirm="Riattivare @user.Email come tecnico, nel gruppo di prima (o nel predefinito)?">
+                                        <input type="hidden" name="id" value="@user.Id" />
+                                        <button class="btn btn-secondary btn-sm" type="submit">Riattiva</button>
+                                    </form>
+                                }
+                                else
+                                {
+                                    <a class="btn btn-secondary btn-sm" href="@Model.ConfirmUrl()" title="@ConfirmHint">Riattiva</a>
+                                }
                                 <form method="post" asp-page-handler="Remove" class="inline" data-confirm="Rimuovere @user.Email dall'elenco? Se rientra tornerà in attesa di approvazione.">
                                     <input type="hidden" name="id" value="@user.Id" />
                                     <button class="btn btn-ghost btn-sm" type="submit">Rimuovi</button>

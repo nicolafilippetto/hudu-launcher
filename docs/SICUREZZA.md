@@ -85,6 +85,19 @@ server (se la licenza lo consente), rotazione periodica, alert sugli accessi API
   conosceva la vecchia password non può configurare la propria app di autenticazione dopo un reset. I
   codici MFA errati contano per il blocco anche alla prima configurazione. La compilazione delle pagine
   web degli admin di emergenza ricontrolla a ogni richiesta che la rete sia ancora tra quelle ammesse.
+- **Conferma d'identità per le operazioni delicate**: la sessione di un amministratore, da sola, non basta per
+  cambiare le chiavi e le regole di accesso (Impostazioni: Microsoft 365, Hudu, RustDesk, Portale), gli accessi
+  di emergenza, né per approvare un utente o cambiarne il ruolo. Serve un'autenticazione degli ultimi **15 minuti**:
+  con Microsoft 365 si reinseriscono le credenziali da Microsoft, con l'accesso di emergenza il codice dell'app
+  (gli errori contano per il blocco dell'account). Così una sessione rubata, o un PC lasciato aperto, non permette
+  di portarsi via le chiavi o di crearsi un altro accesso. Il controllo è sul server, a ogni richiesta; in
+  Impostazioni e Accessi di emergenza vale da solo anche per le operazioni aggiunte in futuro. L'orario è nel cookie cifrato della sessione e il rinnovo di
+  ogni minuto non lo sposta. Se il token di Entra contiene `auth_time` ([ENTRA.md](ENTRA.md#5-manifest-e-token)) vale
+  l'orario firmato da Microsoft; senza, il portale chiede comunque le credenziali ma non può verificarlo, e la pagina di
+  stato lo segnala. Bloccare o rimuovere un utente non chiede conferma, per restare immediato. Nel registro: `identity.confirm`.
+- **Chiavi legate al loro server**: la chiave di Hudu e il token di RustDesk valgono per l'indirizzo con cui sono
+  stati inseriti. Se cambia il server (schema, nome o porta) vanno riscritti, altrimenti non si salva nulla: non
+  si può far inviare la chiave salvata a un altro indirizzo.
 - **Connessioni aggiuntive e console**: solo indirizzi che Hudu associa all'asset (IP e FQDN dell'IPAM,
   compresi gli IP correlati all'asset, solo se sono nell'IPAM dello stesso cliente,
   campi del layout, console di Hudu); gateway scritti a mano solo dalla rubrica RustDesk, e un gateway
@@ -258,7 +271,8 @@ server (se la licenza lo consente), rotazione periodica, alert sugli accessi API
 - Token antiforgery su tutti i form e le API del portale; cookie `__Host-`, HttpOnly, Secure, SameSite.
 - Limiti per IP: login, MFA e Setup 10 ogni 5 minuti; connessioni 30 e riscatti 120 ogni 5 minuti
   (più tecnici possono uscire dallo stesso NAT); aggiornamento da Hudu una volta al minuto per cliente.
-  Le richieste respinte scrivono nel registro una sola riga per indirizzo ogni 5 minuti, con il conteggio. Blocco dell'account dopo 5 errori
+  Le richieste respinte dai limiti, e quelle anonime rifiutate dalle API del Launcher (biglietti inventati), scrivono
+  nel registro una sola riga per indirizzo ogni 5 minuti, con il conteggio. Blocco dell'account dopo 5 errori
   (password o MFA). Messaggi di errore che non rivelano se un utente esiste.
 - Accesso di emergenza rifiutato se il proxy davanti al portale non è riconosciuto, o se il proxy
   fidato non invia `X-Forwarded-For` (in entrambi i casi l'IP reale non è verificabile e l'indirizzo
@@ -267,6 +281,7 @@ server (se la licenza lo consente), rotazione periodica, alert sugli accessi API
 - Il client verso Hudu non segue i reindirizzamenti (porterebbero la chiave API a un altro host). La
   dashboard admin segnala `AllowedHosts` non limitato e l'API di RustDesk in http.
 - Upload solo di immagini raster riconosciute dal contenuto (niente SVG), richieste massimo 2 MB.
+- Una richiesta non HTTPS riceve un errore generico: l'indirizzo del proxy è solo nel log del server.
 - Container non root, filesystem in sola lettura, nessuna capability, nessuna shell.
 
 ## 5. Verifiche eseguite
@@ -277,7 +292,7 @@ server (se la licenza lo consente), rotazione periodica, alert sugli accessi API
 | SAST multi-linguaggio e segreti | Semgrep 1.182 (regole C#, JavaScript, OWASP Top 10, segreti, Dockerfile, GitHub Actions) | 6 segnalazioni: 4 corrette (attesa sugli aggiornamenti Dependabot), 2 falsi positivi motivati nel codice → **0 aperte** |
 | Dipendenze | `dotnet list package --vulnerable` + Dependabot | Nessuna libreria vulnerabile |
 | DAST | OWASP ZAP 2.16.1, scansione attiva **con sessione da amministratore**, in modalità produzione | 1 difetto reale: il pulsante Esci non inviava il token antiforgery (logout in errore, nessun rischio CSRF perché la richiesta veniva rifiutata) → **corretto e coperto da test**. Altri avvisi analizzati: falsi positivi ("XSLT" dal testo "Microsoft 365") o comportamenti voluti (IP dei clienti mostrati ai tecnici autenticati) |
-| Test automatici | 229 test server, 174 Launcher | Includono: credenziali personali (spente di default e bloccate se spente, ciclo portale → Launcher → portale, eliminazione e pulizia dagli asset, nessun nome di clienti fuori dal gruppo, file cifrato rifiutato con chiave o utente diversi o se modificato), visibilità dei clienti per gruppo (consentiti e negati, anche al riscatto e offline) e permessi di modifica, deleghe di visibilità (asset forzati per ID, responsabile fuori dal proprio perimetro, biglietto già emesso), biglietti rubati/scaduti/riusati, token di altro tenant o senza scope, utenti in attesa o bloccati, asserzione del certificato, solo lettura verso Hudu, antiforgery, ruoli, autorizzazioni dell'accesso web (scadute, di altro utente, credenziali non proposte), versione minima del Launcher, firme del feed degli aggiornamenti (ECDSA e ML-DSA, anche con la seconda tolta), nomi di file non ammessi nel download |
+| Test automatici | 249 test server, 174 Launcher | Includono: conferma d'identità su ogni operazione delicata, chiavi legate al server, credenziali personali (spente di default e bloccate se spente, ciclo portale → Launcher → portale, eliminazione e pulizia dagli asset, nessun nome di clienti fuori dal gruppo, file cifrato rifiutato con chiave o utente diversi o se modificato), visibilità dei clienti per gruppo (consentiti e negati, anche al riscatto e offline) e permessi di modifica, deleghe di visibilità (asset forzati per ID, responsabile fuori dal proprio perimetro, biglietto già emesso), biglietti rubati/scaduti/riusati, token di altro tenant o senza scope, utenti in attesa o bloccati, asserzione del certificato, solo lettura verso Hudu, antiforgery, ruoli, autorizzazioni dell'accesso web (scadute, di altro utente, credenziali non proposte), versione minima del Launcher, firme del feed degli aggiornamenti (ECDSA e ML-DSA, anche con la seconda tolta), nomi di file non ammessi nel download |
 
 In CI (GitHub Actions) girano a ogni modifica, e ogni settimana anche senza modifiche:
 
@@ -285,6 +300,13 @@ In CI (GitHub Actions) girano a ogni modifica, e ogni settimana anche senza modi
 - **CodeQL** con le regole di sicurezza estese su C#, JavaScript e workflow (workflow *CodeQL*);
 - **revisione delle dipendenze** nelle pull request: blocca librerie o azioni con vulnerabilità note;
 - gli analizzatori .NET, in ogni compilazione.
+
+Ogni giorno il workflow *Versione pubblicata* controlla l'**ultima versione pubblicata**, cioè quella installata sui
+server, e non il codice in sviluppo: confronta la versione di .NET con l'elenco ufficiale di Microsoft e cerca librerie
+con vulnerabilità note. Se manca una correzione di sicurezza fallisce ogni giorno, con l'elenco dei CVE, finché
+non si pubblica una versione nuova. GitHub manda l'email a chi ha creato il workflow o ne ha cambiato l'orario: verificare in
+*Settings → Notifications → Actions* che gli avvisi siano attivi. GitHub sospende i controlli programmati dei
+repository pubblici dopo 60 giorni senza attività.
 
 Ultima revisione completa (novembre 2026, dopo pagine web integrate, accesso web da Hudu e
 distribuzione del Launcher dal portale): Semgrep 0 segnalazioni, nessuna libreria vulnerabile o
@@ -295,8 +317,9 @@ potrebbero aprire una porta di debug sul browser integrato; tolti codice inutili
 di prova iniziali.
 
 I risultati di Semgrep e CodeQL sono in **Security → Code scanning**. Le azioni di GitHub sono
-fissate per hash del commit e Dependabot propone gli aggiornamenti dopo 7 giorni dall'uscita
-(gli aggiornamenti di sicurezza subito).
+fissate per hash del commit e Dependabot propone gli aggiornamenti dopo 7 giorni dall'uscita; per le librerie
+gli aggiornamenti di sicurezza arrivano subito. Per le immagini Docker e l'SDK di .NET, dove Dependabot non distingue
+quelli di sicurezza, il controllo è quotidiano e l'attesa è di un giorno.
 
 Le librerie NuGet sono fissate anche dai lock file (`packages.lock.json`, uno per progetto): versione
 esatta e hash di ogni pacchetto, comprese le dipendenze indirette. Nella pipeline e nell'immagine Docker
@@ -312,11 +335,11 @@ Copertura di Dependabot:
 |---|---|---|
 | Librerie del portale (ASP.NET Core, EF Core, QRCoder) e `dotnet-ef` | NuGet `/server` | Stessa versione principale di .NET |
 | Librerie del Launcher (MSAL e broker WAM, WebView2, SSH.NET, FluentFTP, Velopack) | NuGet `/connector` | MSAL e broker insieme; `vpk` della pipeline segue Velopack |
-| Immagini Docker di compilazione ed esecuzione | Docker `/server` | Correzioni mensili di .NET e del sistema |
+| Immagini Docker di compilazione ed esecuzione | Docker `/server` | Correzioni mensili di .NET e del sistema, controllo quotidiano |
 | Azioni di GitHub | `/.github/workflows` | Fissate per hash |
 | Semgrep | pip `/.github/semgrep` | |
 | xterm.js del terminale (file copiati nel Launcher) | npm `/connector/terminal` | La pipeline controlla che i file coincidano con la versione di `package.json`; dopo l'aggiornamento `connector/terminal/check.sh --copy` |
-| SDK .NET (`global.json`), da cui viene anche il runtime incluso nel Launcher | dotnet-sdk `/`, `/server`, `/connector` | Correzioni mensili di .NET |
+| SDK .NET (`global.json`), da cui viene anche il runtime incluso nel Launcher | dotnet-sdk `/`, `/server`, `/connector` | Correzioni mensili di .NET, controllo quotidiano |
 
 Fuori da Dependabot resta solo ciò che non è nel repository: il runtime WebView2 sui PC dei tecnici
 (si aggiorna con Edge), RustDesk e WinBox installati sui PC, il sistema operativo dell'host Docker.
@@ -344,9 +367,17 @@ riguarda lo scambio di chiavi, non i certificati, che restano quelli attuali.
 
 ## 7. Rischi residui e raccomandazioni
 
-- **Compromissione del server**: chi ottiene il controllo del container può usare la chiave di Hudu.
-  Mitigazioni: server dedicato in DMZ, aggiornamenti, accesso amministrativo limitato, backup della
-  chiave master separato dal backup del volume.
+- **Compromissione del server**: chi ottiene il controllo dell'host, o del processo nel container, può usare la
+  chiave di Hudu: il portale deve poterla leggere per funzionare. La cifratura protegge le copie (backup, volume,
+  database), non il server acceso. Per arrivarci dal web servirebbe una vulnerabilità di .NET che esegue codice;
+  più realistici SSH, Portainer, un altro container dello stesso host, l'hypervisor o i backup. Mitigazioni, dalla
+  più utile: chiave di Hudu **limitata all'IP del server** (altrove non funziona) e senza cancellazioni; uscita del
+  container solo verso Hudu, Entra e RustDesk; host dedicato in DMZ; SSH e Portainer solo dalla rete di amministrazione,
+  con MFA; aggiornamenti rapidi; chiave master separata dal backup del volume; avvisi sugli accessi API in Hudu e chiave
+  da rigenerare subito in caso di dubbio.
+- **Sessione di un amministratore**: chi la ruba non può cambiare chiavi, accessi e ruoli (serve la conferma d'identità),
+  ma finché dura vede e apre le connessioni come lui. Mitigazioni: Accesso condizionale con dispositivo conforme,
+  sessioni brevi, `/Admin` raggiungibile solo dalla rete interna (regola del WAF in [INSTALLAZIONE.md](INSTALLAZIONE.md)).
 - **Compromissione di un account tecnico 365**: permette connessioni come quel tecnico. Mitigazioni:
   Accesso condizionale (MFA resistente al phishing, dispositivo conforme), assegnazione utenti al gruppo.
 - **Accesso web compilato**: la password finisce nel campo della pagina dell'apparato, come se il
@@ -407,4 +438,4 @@ riguarda lo scambio di chiavi, non i certificati, che restano quelli attuali.
   riesce a leggere non si cancella: si rinomina (`.non-leggibile-…`) e si riparte da uno vuoto.
 - Consigliato prima del go-live: **penetration test indipendente** sull'istanza pubblicata dietro il WAF.
 - Da tenere sotto controllo nel registro (meglio se inviato al SIEM): `ticket.reject`,
-  `web.login.reject`, `launcher.outdated`, `ratelimit` e accessi da indirizzi insoliti.
+  `web.login.reject`, `launcher.outdated`, `ratelimit`, `identity.confirm` negati e accessi da indirizzi insoliti.

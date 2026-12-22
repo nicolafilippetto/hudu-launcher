@@ -15,9 +15,15 @@
     </div>
 </div>
 
+@if (!Model.IdentityConfirmed)
+{
+    <partial name="_ConfirmNotice" model="@Model.ConfirmUrl()" />
+}
+
 <section class="card">
     <h2 class="card-title">Aggiungi accesso di emergenza</h2>
     <form method="post" asp-page-handler="Add" class="grid grid-3">
+        <fieldset class="fieldset-plain" disabled="@(!Model.IdentityConfirmed)">
         <label class="field"><span>Email (nome utente)</span><input class="input" type="email" name="email" required autocomplete="off" /></label>
         <label class="field"><span>Nome</span><input class="input" name="displayName" autocomplete="off" /></label>
         <div></div>
@@ -30,6 +36,7 @@
             <small class="muted">Salvala subito in un luogo sicuro e consegnala all'interessato: qui non sarà più visibile. Al primo accesso configurerà l'app di autenticazione.</small>
         </label>
         <div class="actions align-end"><button class="btn btn-primary" type="submit"><svg><use href="#i-plus" /></svg>Aggiungi</button></div>
+        </fieldset>
     </form>
 </section>
 
@@ -60,7 +67,7 @@
                     </td>
                     <td class="small muted">@Format.Relative(admin.Entry.CreatedAt)@(admin.Entry.CreatedBy is null ? "" : $" da {admin.Entry.CreatedBy}")</td>
                     <td class="row-actions">
-                        <button type="button" class="btn btn-ghost btn-sm" data-open-dialog="admin-@admin.Entry.Id">Gestisci</button>
+                        <button type="button" class="btn btn-ghost btn-sm" data-open-dialog="admin-@admin.Entry.Id" disabled="@(!Model.IdentityConfirmed)">Gestisci</button>
                         <dialog class="modal modal-sm" id="admin-@admin.Entry.Id" aria-label="Gestisci @admin.Entry.Email">
                             <header class="modal-head">
                                 <div>

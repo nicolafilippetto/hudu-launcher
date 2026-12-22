@@ -46,6 +46,10 @@ public static class LauncherClaims
     public const string ValidatedAt = "validated_at";
     /// <summary>Security stamp dell'account locale al login: se cambia (password, MFA) la sessione si chiude.</summary>
     public const string SecurityStamp = "security_stamp";
+    /// <summary>Ultima conferma d'identità (secondi Unix), per le operazioni delicate: <see cref="IdentityConfirmation"/>.</summary>
+    public const string ConfirmedAt = "confirmed_at";
+    /// <summary>Presente se il token di Entra non diceva quando l'utente si è autenticato (auth_time).</summary>
+    public const string AuthTimeMissing = "auth_time_missing";
     public const string MethodEntra = "entra";
     public const string MethodLocal = "local";
 
@@ -250,6 +254,13 @@ public sealed class EntraOidcEvents(PortalPrincipalFactory principals, SettingsS
             context.Response.Redirect("/Account/Login?error=entra-not-configured");
             context.HandleResponse();
         }
+        else if (context.Properties.Items.TryGetValue(IdentityConfirmation.RequestKey, out var email))
+        {
+            // Conferma d'identità: Microsoft richiede di nuovo le credenziali anche se la sessione è aperta. Non si usa
+            // max_age: ASP.NET Core rifiuterebbe il login se Entra non invia auth_time (attestazione facoltativa).
+            context.ProtocolMessage.Prompt = "login";
+            context.ProtocolMessage.LoginHint = email;
+        }
 
         return Task.CompletedTask;
     }
@@ -300,14 +311,19 @@ public sealed class EntraOidcEvents(PortalPrincipalFactory principals, SettingsS
         }
 
         context.Principal = PortalPrincipalFactory.Create(user);
-        context.Properties!.IsPersistent = false;
+        var confirmation = context.Properties!.Items.Remove(IdentityConfirmation.RequestKey);
+        IdentityConfirmation.SetFromEntra(context.Principal, principal.FindFirstValue("auth_time"), confirmation, DateTimeOffset.UtcNow);
+        context.Properties.IsPersistent = false;
         context.Properties.ExpiresUtc = DateTimeOffset.UtcNow.AddHours(settings.Portal.SessionHours);
-        await audit.WriteAsync(new AuditEntry("login", user.Email, Details: "Microsoft 365"), context.HttpContext);
+        await audit.WriteAsync(new AuditEntry("login", user.Email, Details: confirmation ? "Microsoft 365, conferma d'identità" : "Microsoft 365"), context.HttpContext);
     }
 
     public override Task RemoteFailure(RemoteFailureContext context)
     {
-        context.Response.Redirect("/Account/Login?error=entra-failed");
+        // Conferma d'identità annullata o non riuscita: si torna alla sua pagina, la sessione resta quella di prima.
+        context.Response.Redirect(context.Properties is { RedirectUri: { } confirm } properties && properties.Items.ContainsKey(IdentityConfirmation.RequestKey)
+            ? confirm
+            : "/Account/Login?error=entra-failed");
         context.HandleResponse();
         return Task.CompletedTask;
     }
@@ -406,6 +422,7 @@ public sealed class PortalCookieEvents(PortalPrincipalFactory principals, IDbCon
             return;
         }
 
+        IdentityConfirmation.Copy(principal, renewed);
         context.ReplacePrincipal(renewed);
         context.ShouldRenew = true;
     }

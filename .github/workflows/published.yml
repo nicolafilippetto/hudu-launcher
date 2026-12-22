@@ -1,0 +1,65 @@
+name: Versione pubblicata
+
+# Ogni giorno controlla l'ultima versione pubblicata, cioè quella installata sui server, e non il codice
+# di main: se per .NET o per una libreria è uscita una correzione di sicurezza che non contiene, il
+# controllo fallisce (GitHub avvisa per email) finché non si pubblica una versione nuova.
+on:
+  schedule:
+    - cron: "41 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: published
+  cancel-in-progress: true
+
+jobs:
+  published:
+    name: Correzioni di sicurezza mancanti
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Ultima versione pubblicata
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          echo "Versione pubblicata: $tag" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+      - name: Sorgenti di quella versione
+        id: sources
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ steps.release.outputs.tag }}
+          path: published
+          persist-credentials: false
+
+      - name: .NET
+        run: .github/scripts/check-published.sh published
+
+      # Le librerie si controllano anche se .NET ha già fatto fallire il controllo: si vede tutto insieme.
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        if: ${{ !cancelled() && steps.sources.outcome == 'success' }}
+        with:
+          global-json-file: published/server/global.json
+
+      - name: Librerie
+        if: ${{ !cancelled() && steps.sources.outcome == 'success' }}
+        working-directory: published
+        run: |
+          set -o pipefail
+          for solution in server/Launcher.slnx connector/Launcher.Connector.slnx; do
+            dotnet restore "$solution"
+            dotnet list "$solution" package --vulnerable --include-transitive 2>&1 | tee -a vulnerable.txt
+          done
+          if grep -q "has the following vulnerable packages" vulnerable.txt; then
+            echo "::error::Librerie con vulnerabilità note nella versione pubblicata, serve una nuova versione"
+            exit 1
+          fi

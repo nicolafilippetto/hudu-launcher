@@ -51,6 +51,7 @@ public sealed class AuditService(IDbContextFactory<AppDbContext> dbFactory, ILog
     {
         ["login"] = "Accesso",
         ["login.local"] = "Accesso locale",
+        ["identity.confirm"] = "Conferma d'identità",
         ["logout"] = "Uscita",
         ["ticket.create"] = "Connessione richiesta",
         ["ticket.redeem"] = "Credenziali consegnate al connettore",

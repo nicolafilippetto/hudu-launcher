@@ -1,7 +1,10 @@
 # Aggiornamenti automatici delle dipendenze: Dependabot apre una pull request quando esce una
 # nuova versione. I test della pipeline dicono se l'aggiornamento è sicuro da unire.
 # Cooldown: si aspettano alcuni giorni dalla pubblicazione, per non prendere subito un pacchetto
-# compromesso o ritirato (attacchi alla catena di fornitura).
+# compromesso o ritirato (attacchi alla catena di fornitura). Fanno eccezione le immagini e l'SDK di .NET,
+# pubblicati da Microsoft: un giorno solo, perché portano le correzioni di sicurezza del mese e per loro
+# Dependabot non fa aggiornamenti di sicurezza a parte. published.yml avvisa se la versione installata
+# è rimasta indietro.
 version: 2
 updates:
   - package-ecosystem: nuget
@@ -46,9 +49,9 @@ updates:
   - package-ecosystem: docker
     directory: /server
     schedule:
-      interval: weekly
+      interval: daily
     cooldown:
-      default-days: 7
+      default-days: 1
     # Si resta sulla versione LTS di .NET: solo correzioni e versioni minori. Il passaggio a una
     # nuova versione principale è una migrazione (progetti, global.json, immagini) da fare a mano.
     ignore:
@@ -64,9 +67,9 @@ updates:
   - package-ecosystem: dotnet-sdk
     directories: ["/", "/server", "/connector"]
     schedule:
-      interval: weekly
+      interval: daily
     cooldown:
-      default-days: 7
+      default-days: 1
     ignore:
       - dependency-name: "*"
         update-types: ["version-update:semver-major"]

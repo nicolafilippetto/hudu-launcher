@@ -192,7 +192,7 @@ public sealed partial class IntegrationTests
     [Fact]
     public async Task Admin_manages_groups_and_approves_into_a_group()
     {
-        var admin = await SignedInClientAsync("capo@example.com");
+        var admin = await SignedInClientAsync("capo@example.com", confirmed: 0);
         var ct = TestContext.Current.CancellationToken;
         var name = "Esterni " + Guid.NewGuid().ToString("N")[..6];
 

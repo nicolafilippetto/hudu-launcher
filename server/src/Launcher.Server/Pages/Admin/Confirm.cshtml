@@ -1,0 +1,38 @@
+@page
+@model Launcher.Server.Pages.Admin.ConfirmModel
+@{
+    Layout = "_AuthLayout";
+    ViewData["Title"] = "Conferma la tua identità";
+}
+<h2 class="auth-title">Conferma la tua identità</h2>
+<partial name="_Flash" />
+@if (Model.Error is not null)
+{
+    <div class="alert alert-danger">@Model.Error</div>
+}
+<p class="muted">
+    Per cambiare chiavi, accessi di emergenza e utenti serve un'autenticazione recente: così una sessione rubata, o un PC
+    lasciato aperto, non basta. La conferma vale @IdentityConfirmation.Lifetime.TotalMinutes minuti.
+</p>
+@if (Model.IsLocal)
+{
+    <form method="post" asp-page-handler="Code" class="stack">
+        <input type="hidden" name="returnUrl" value="@Model.ReturnUrl" />
+        <label class="field">
+            <span>Codice dell'app di autenticazione</span>
+            <input class="input input-code" name="code" autocomplete="one-time-code" inputmode="numeric" autofocus placeholder="123456" />
+        </label>
+        <button type="submit" class="btn btn-primary btn-block">Conferma</button>
+    </form>
+}
+else
+{
+    <form method="post" asp-page-handler="Entra" class="stack">
+        <input type="hidden" name="returnUrl" value="@Model.ReturnUrl" />
+        <button type="submit" class="btn btn-primary btn-lg btn-block">
+            <svg class="ms-logo" viewBox="0 0 21 21" aria-hidden="true"><rect x="1" y="1" width="9" height="9" fill="#f25022"/><rect x="11" y="1" width="9" height="9" fill="#7fba00"/><rect x="1" y="11" width="9" height="9" fill="#00a4ef"/><rect x="11" y="11" width="9" height="9" fill="#ffb900"/></svg>
+            Conferma con Microsoft 365
+        </button>
+    </form>
+}
+<p class="auth-alt"><a href="@Model.ReturnUrl">Torna indietro senza confermare</a></p>

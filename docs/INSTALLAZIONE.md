@@ -212,7 +212,10 @@ portale, il blocco account e le regole del WAF.
 - Intestazione `Host` originale conservata (serve per l'indirizzo di ritorno del login 365)
 - Corpo massimo delle richieste: 2 MB
 - Se il portale risponde "Il portale va raggiunto in HTTPS tramite il proxy", il WAF non invia
-  `X-Forwarded-Proto` o il suo IP non è in `Launcher__TrustedProxies`.
+  `X-Forwarded-Proto` o il suo IP non è in `Launcher__TrustedProxies`. L'indirizzo da inserire è nel
+  log del portale: `docker compose logs launcher | grep "non HTTPS"`.
+- `X-Forwarded-For` scritto dal WAF, non copiato da quello ricevuto: altrimenti chiunque può dichiarare
+  un indirizzo interno.
 
 ### Prima di pubblicare su internet
 
@@ -224,7 +227,21 @@ portale, il blocco account e le regole del WAF.
 - *Impostazioni → Portale*: reti per l'accesso locale ristrette alla LAN/VPN dei tecnici
   (es. `10.0.10.0/24`), non tutte le reti private; connessioni senza 365 **spente**.
 - WAF: solo HTTPS, limite di richieste per IP, blocco geografico se possibile, e
-  `/Account/LocalLogin` e `/Setup` raggiungibili solo dagli IP interni.
+  `/Admin`, `/Account/LocalLogin` e `/Setup` raggiungibili solo dagli IP interni (LAN o VPN). La regola
+  deve ignorare maiuscole e minuscole e valere sul percorso **decodificato e normalizzato**, perché
+  `/ADMIN`, `/%41dmin` e `/x/../Admin` aprono la stessa pagina:
+
+  ```
+  ^/(admin|setup|account/locallogin)(/|$)
+  ```
+
+  Verifica da un indirizzo esterno: ogni riga deve mostrare il codice di blocco del WAF (es. 403), mai 200 o 302.
+
+  ```bash
+  for p in /Admin /ADMIN/Settings /%41dmin/Settings /x/../Admin/Settings /x/%2e%2e/Admin/Settings /Setup /account/locallogin; do
+    curl -s -o /dev/null -w "%{http_code} $p\n" --path-as-is "https://launcher.example.com$p"
+  done
+  ```
 - Almeno due accessi di emergenza con MFA configurata.
 - Credenziale Entra con **certificato** (niente segreto client) e utenti approvati uno per uno.
 
@@ -250,14 +267,18 @@ leggono più (vanno reinseriti dalla sezione admin).
    email e una password robusta: si crea il primo **accesso di emergenza** (amministratore locale).
 2. Al primo accesso locale si configura la verifica in due passaggi (Microsoft Authenticator) e si
    salvano i codici di recupero, ad esempio come password in Hudu.
-3. **Amministrazione → Impostazioni**
+3. **Amministrazione → Impostazioni**. Le sezioni con chiavi o regole di accesso, come gli *Accessi di
+   emergenza* e l'approvazione degli utenti, sono in sola lettura finché non si **conferma l'identità**
+   (credenziali Microsoft 365 o codice dell'app); la conferma vale 15 minuti.
    - *Microsoft 365*: tenant ID e client ID → **Salva**; poi **Genera certificato**, scaricare il
      `.cer`, caricarlo in Entra (*Certificates & secrets → Certificates*) e premere **Prova e
      attiva** (dettagli in [ENTRA.md](ENTRA.md#6-credenziale-del-portale-certificato)).
      La chiave privata resta cifrata nel portale e non si scarica. Il certificato dura 2 anni: un
      mese prima della scadenza la pagina di stato lo segnala; il rinnovo è lo stesso percorso e
      la credenziale attuale resta valida finché il nuovo certificato non è attivo.
-   - *Hudu*: indirizzo `https://yourcompany.huducloud.com` e chiave → **Prova**
+     Consigliata anche l'attestazione `auth_time` ([ENTRA.md](ENTRA.md#5-manifest-e-token)).
+   - *Hudu*: indirizzo `https://yourcompany.huducloud.com` e chiave → **Prova**. Cambiando
+     l'indirizzo va riscritta la chiave; lo stesso vale per il token di RustDesk.
    - *RustDesk* (facoltativo): **Usa RustDesk come jump host**, indirizzo API, token, password di
      connessione → **Prova**. Per un client personalizzato (RustDesk Server Pro) si può indicare il
      percorso dell'eseguibile; il Launcher lo usa solo se il file esiste dentro Programmi. Con
