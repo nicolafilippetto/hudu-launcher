@@ -50,6 +50,7 @@ public sealed class RdpSessionView : ISessionView
     private bool _resizeUnsupported;
     private bool _viewOnly;
     private bool _typing;
+    private bool _stopTyping;
     private uint? _zoom;
     private (int Width, int Height, uint Scale) _sessionSize;
     private SessionState _state = SessionState.Connecting;
@@ -140,8 +141,11 @@ public sealed class RdpSessionView : ISessionView
         ]),
         new("Appunti",
         [
-            new SessionCommand("\uE77F", "Digita appunti", "Scrive gli appunti tasto per tasto, dove incollare non funziona",
-                () => _ = TypeClipboardAsync()) { CanExecute = () => CanType },
+            new SessionCommand("\uE77F", "Digita appunti", "Scrive gli appunti tasto per tasto, dove incollare non funziona. Premi di nuovo per fermare", ToggleTyping)
+            {
+                CanExecute = () => CanType || _typing,
+                IsChecked = () => _typing,
+            },
             new SessionCommand("\uE722", "Screenshot", "Copia negli appunti un'immagine della sessione", () => _ = ScreenshotAsync(save: false)) { CanExecute = () => Ready },
             new SessionCommand("\uE74E", "Salva immagine", "Salva un'immagine della sessione in un file PNG", () => _ = ScreenshotAsync(save: true)) { CanExecute = () => Ready },
         ]),
@@ -603,7 +607,19 @@ public sealed class RdpSessionView : ISessionView
         }
     }
 
-    /// <summary>Digita il testo degli appunti nella sessione come tasti della tastiera, a piccoli blocchi.</summary>
+    private void ToggleTyping()
+    {
+        if (_typing)
+        {
+            // Si ferma dopo il carattere in corso, così nessun tasto resta premuto.
+            _stopTyping = true;
+            return;
+        }
+
+        _ = TypeClipboardAsync();
+    }
+
+    /// <summary>Digita il testo degli appunti nella sessione come tasti della tastiera, un carattere per volta.</summary>
     private async Task TypeClipboardAsync()
     {
         if (!CanType)
@@ -650,20 +666,34 @@ public sealed class RdpSessionView : ISessionView
         }
 
         _typing = true;
-        SetStatus($"Digitazione di {characters.Count} caratteri…");
+        _stopTyping = false;
+        SetStatus($"Digitazione di {characters.Count} caratteri… premi di nuovo Digita appunti per fermare");
         try
         {
             _rdp.Focus();
-            foreach (var batch in KeyStrokes.Batch(characters))
+            var typed = 0;
+            foreach (var character in characters)
             {
-                // I tasti vanno solo al controllo RDP, mai ad altre finestre; ci si ferma se la sessione cade.
-                if (!Ready || !_rdp.SendKeys(batch))
+                // Con la scheda nascosta o bloccata il controllo non riceve più i tasti: meglio fermarsi che scriverne metà.
+                if (_stopTyping || _viewOnly || !_root.IsVisible)
                 {
-                    SetStatus("Digitazione interrotta: la sessione non è più disponibile");
+                    SetStatus($"Digitazione fermata: scritti {typed} caratteri su {characters.Count}");
                     return;
                 }
 
-                await Task.Delay(15);
+                foreach (var step in KeyStrokes.Steps(character))
+                {
+                    // I tasti vanno solo al controllo RDP, mai ad altre finestre; ci si ferma se la sessione cade.
+                    if (!Ready || !_rdp.SendKeys(step))
+                    {
+                        SetStatus($"Digitazione interrotta dopo {typed} caratteri: la sessione non è più disponibile");
+                        return;
+                    }
+
+                    await Task.Delay(ClipboardTyping.Pause);
+                }
+
+                typed++;
             }
 
             SetStatus(skipped == 0

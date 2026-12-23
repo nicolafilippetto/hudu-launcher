@@ -38,26 +38,45 @@ public static class KeyStrokes
         return Chord(codes);
     }
 
-    /// <summary>Raggruppa i tasti in invii da al massimo 20, senza mai dividere un carattere.</summary>
-    public static IEnumerable<IReadOnlyList<KeyStroke>> Batch(IEnumerable<IReadOnlyList<KeyStroke>> characters)
+    /// <summary>
+    /// Divide un carattere in invii separati: modificatori premuti, tasto, modificatori rilasciati. Con una pausa
+    /// tra uno e l'altro anche le console lente (macchine virtuali, schede di gestione) riconoscono il Maiusc:
+    /// in un invio unico lo perdono, e ":" diventa "." o il testo che segue esce tutto maiuscolo.
+    /// </summary>
+    public static IReadOnlyList<IReadOnlyList<KeyStroke>> Steps(IReadOnlyList<KeyStroke> character)
     {
-        var batch = new List<KeyStroke>(MaxPerSend);
-        foreach (var strokes in characters)
-        {
-            if (batch.Count + strokes.Count > MaxPerSend && batch.Count > 0)
-            {
-                yield return batch;
-                batch = new List<KeyStroke>(MaxPerSend);
-            }
-
-            batch.AddRange(strokes);
-        }
-
-        if (batch.Count > 0)
-        {
-            yield return batch;
-        }
+        var modifiers = (character.Count / 2) - 1;
+        return modifiers <= 0
+            ? [character]
+            : [[.. character.Take(modifiers)], [.. character.Skip(modifiers).Take(2)], [.. character.Skip(modifiers + 2)]];
     }
+
+    /// <summary>Tasto virtuale del tastierino numerico (da VK_NUMPAD0 a VK_DIVIDE).</summary>
+    public static bool IsKeypad(uint virtualKey) => virtualKey is >= 0x60 and <= 0x6F;
+
+    /// <summary>
+    /// Tasto della parte principale della tastiera che scrive il carattere, da solo o con Maiusc. Serve quando
+    /// Windows propone il tastierino: lì "." è anche Canc, se sul computer remoto Bloc Num è spento.
+    /// </summary>
+    /// <param name="characterOf">Carattere prodotto da uno scancode, con o senza Maiusc; null se nessuno.</param>
+    public static (int ScanCode, bool Shift)? FindMainKey(char character, Func<int, bool, char?> characterOf)
+    {
+        foreach (var shift in new[] { false, true })
+        {
+            foreach (var scanCode in MainKeys)
+            {
+                if (characterOf(scanCode, shift) == character)
+                {
+                    return (scanCode, shift);
+                }
+            }
+        }
+
+        return null;
+    }
+
+    // Dalla fila dei numeri a quella di "." e "-", più il tasto accanto al Maiusc sinistro delle tastiere europee.
+    private static readonly int[] MainKeys = [.. Enumerable.Range(0x02, 0x34), 0x56];
 }
 
 /// <summary>Combinazione di tasti da inviare alla sessione RDP.</summary>
@@ -108,6 +127,11 @@ public static class ClipboardTyping
 {
     /// <summary>Oltre questa lunghezza la digitazione diventa lenta e rischiosa: si rifiuta.</summary>
     public const int MaxCharacters = 4000;
+
+    /// <summary>
+    /// Pausa dopo ogni invio. Senza, i tasti arrivano a centinaia al secondo e chi li riceve ne perde.
+    /// </summary>
+    public static TimeSpan Pause { get; } = TimeSpan.FromMilliseconds(20);
 
     /// <summary>
     /// Ritorni a capo (\r\n, \r o \n) diventano Invio, le tabulazioni Tab; gli altri caratteri di

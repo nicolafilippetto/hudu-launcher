@@ -50,7 +50,11 @@ internal static partial class Native
     [LibraryImport("user32.dll", EntryPoint = "MapVirtualKeyExW")]
     private static partial uint MapVirtualKeyEx(uint code, uint mapType, IntPtr layout);
 
+    [LibraryImport("user32.dll")]
+    private static unsafe partial int ToUnicodeEx(uint virtualKey, uint scanCode, byte* keyState, char* buffer, int bufferLength, uint flags, IntPtr layout);
+
     private const uint MapVirtualKeyToScanCode = 0;
+    private const uint MapScanCodeToVirtualKey = 1;
 
     /// <summary>
     /// Tasti della tastiera fisica che producono il carattere con il layout in uso (lo stesso che
@@ -78,10 +82,34 @@ internal static partial class Native
             shift = (state & 1) != 0;
             ctrl = (state & 2) != 0;
             alt = (state & 4) != 0;
+
+            if (Launcher.Connector.Core.KeyStrokes.IsKeypad(virtualKey)
+                && Launcher.Connector.Core.KeyStrokes.FindMainKey(key.Character, (code, withShift) => CharacterOf(code, withShift, layout)) is { } main)
+            {
+                return Launcher.Connector.Core.KeyStrokes.Key(main.ScanCode, main.Shift);
+            }
         }
 
         var scanCode = MapVirtualKeyEx(virtualKey, MapVirtualKeyToScanCode, layout);
         return scanCode is 0 or > 0x7F ? null : Launcher.Connector.Core.KeyStrokes.Key((int)scanCode, shift, ctrl, alt);
+    }
+
+    /// <summary>Carattere che il layout scrive con un tasto, da solo o con Maiusc; null se nessuno (o un accento da comporre).</summary>
+    private static unsafe char? CharacterOf(int scanCode, bool shift, IntPtr layout)
+    {
+        const int vkShift = 0x10;
+        const uint keepKeyboardState = 1 << 2;
+        var virtualKey = MapVirtualKeyEx((uint)scanCode, MapScanCodeToVirtualKey, layout);
+        if (virtualKey == 0)
+        {
+            return null;
+        }
+
+        var state = stackalloc byte[256];
+        new Span<byte>(state, 256).Clear();
+        state[vkShift] = shift ? (byte)0x80 : (byte)0;
+        var buffer = stackalloc char[4];
+        return ToUnicodeEx(virtualKey, (uint)scanCode, state, buffer, 4, keepKeyboardState, layout) == 1 ? buffer[0] : null;
     }
 
     /// <summary>Finestre visibili dei processi indicati il cui titolo contiene il testo dato.</summary>
