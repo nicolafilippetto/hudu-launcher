@@ -494,13 +494,36 @@ public sealed class SessionToolsTests
     }
 
     [Fact]
-    public void Batches_never_split_a_character()
+    public void Typing_sends_modifiers_apart_from_the_key()
     {
-        var characters = Enumerable.Range(0, 7).Select(i => KeyStrokes.Key(0x10 + i, shift: i % 2 == 0)).ToList();
-        var batches = KeyStrokes.Batch(characters).ToList();
-        Assert.All(batches, b => Assert.InRange(b.Count, 1, KeyStrokes.MaxPerSend));
-        Assert.Equal(characters.SelectMany(c => c), batches.SelectMany(b => b));
-        Assert.All(batches, b => Assert.Equal(b.Count(s => !s.KeyUp), b.Count(s => s.KeyUp)));
+        const int period = 0x34;
+        var plain = KeyStrokes.Key(period);
+        Assert.Equal([plain], KeyStrokes.Steps(plain));
+
+        // ":" sulla tastiera italiana: Maiusc premuto, tasto, Maiusc rilasciato.
+        Assert.Equal<IEnumerable<KeyStroke>>(
+            [[new(KeyStrokes.Shift, false)], [new(period, false), new(period, true)], [new(KeyStrokes.Shift, true)]],
+            KeyStrokes.Steps(KeyStrokes.Key(period, shift: true)));
+
+        var altGr = KeyStrokes.Key(0x1A, ctrl: true, alt: true);
+        Assert.Equal([2, 2, 2], KeyStrokes.Steps(altGr).Select(s => s.Count));
+        Assert.Equal(altGr, KeyStrokes.Steps(altGr).SelectMany(s => s));
+    }
+
+    [Fact]
+    public void Typing_prefers_the_main_keys_to_the_keypad()
+    {
+        const uint keypadDecimal = 0x6E, periodKey = 0xBE;
+        Assert.True(KeyStrokes.IsKeypad(keypadDecimal));
+        Assert.False(KeyStrokes.IsKeypad(periodKey));
+
+        // Tastiera italiana: "." e ":" sullo stesso tasto. Francese: "." solo con Maiusc.
+        static char? Italian(int code, bool shift) => code == 0x34 ? (shift ? ':' : '.') : null;
+        static char? French(int code, bool shift) => code == 0x33 ? (shift ? '.' : ';') : null;
+        Assert.Equal((0x34, false), KeyStrokes.FindMainKey('.', Italian));
+        Assert.Equal((0x34, true), KeyStrokes.FindMainKey(':', Italian));
+        Assert.Equal((0x33, true), KeyStrokes.FindMainKey('.', French));
+        Assert.Null(KeyStrokes.FindMainKey('*', Italian));
     }
 
     [Fact]
