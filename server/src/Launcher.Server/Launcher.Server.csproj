@@ -26,7 +26,7 @@
       <PrivateAssets>all</PrivateAssets>
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
     </PackageReference>
-    <PackageReference Include="QRCoder" Version="1.9.0" />
+    <PackageReference Include="QRCoder" Version="1.10.0" />
     <!-- Arriva da Microsoft.IdentityModel.Tokens (JwtBearer, OpenIdConnect) alla 10.0.2, vulnerabile
          (GHSA-jhxf-6qff-p2jg): fissata qui alla versione corretta finché IdentityModel non la aggiorna. -->
     <PackageReference Include="Microsoft.Bcl.Cryptography" Version="11.0.1" />
